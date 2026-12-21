@@ -255,6 +255,7 @@ td:first-child, th:first-child { text-align: left; }
 .set h3 { font-size: 13px; color: var(--muted); font-weight: 500; margin-bottom: 8px; }
 .set p { font-size: 14px; }
 .set p + p { margin-top: 6px; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 10px; flex-wrap: wrap; font-size: 14px; }
 .about { text-align: center; margin: 40px 0 20px; }
 .wm { font-size: 30px; font-weight: 300; letter-spacing: -0.02em; }
 .wm .g { color: var(--lime); }

@@ -11,7 +11,7 @@ Scan the code with your phone's camera, or open <https://ciansteenkamp96.github.
 ## Using it
 
 - **Tap** + or − to log ±1.
-- **Hold** to log more: the value goes up by 1 for every second you hold, up to ±10. A hold shorter than a second still counts as 1.
+- **Hold** to log more: the value goes up by 1 every 0.6 seconds you hold, up to ±10, with a short vibration on each step (a double buzz at ±10). A quick tap counts as 1. In Settings → *Holding + / −* you can change the step time (0.4–1 s) and turn on **Accelerate**, which makes each step come sooner the longer you hold.
 - **Slide your finger off** the button before letting go to cancel.
 - After each entry you can add an optional note. Suggestions come from your earlier notes.
 

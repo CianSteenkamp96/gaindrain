@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as sync from './sync.js';
 import { APP_VERSION, APP_URL } from './config.js';
 import {
-  MAX_STEP, PARTS, WEEKDAYS, RANGES, dayKey, dateFromKey, addDays, level, formatSigned,
+  MAX_STEP, STEP_OPTIONS, holdValue, PARTS, WEEKDAYS, RANGES, dayKey, dateFromKey, addDays, level, formatSigned,
   summarize, byDay, live, createEntry, sanitizeEntry, suggest, computeStats,
 } from './model.js';
 import { renderChart } from './charts.js';
@@ -29,6 +29,10 @@ const lvl = (v) => `lvl-${level(v)}`;
 const sign = (v) => (v > 0 ? 'pos' : 'neg');
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const buzz = (pattern) => navigator.vibrate?.(pattern);
+
+// Each step of a hold gives a short vibration; reaching the max gives a double one.
+const TICK = 30;
+const MAX_BUZZ = [40, 70, 40];
 
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const fmtLong = (d) => d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
@@ -61,7 +65,7 @@ const readPrefs = () => {
     return {};
   }
 };
-const prefs = { range: '30d', period: 'week', style: 'bar', ...readPrefs() };
+const prefs = { range: '30d', period: 'week', style: 'bar', stepMs: 600, accelerate: false, ...readPrefs() };
 const savePrefs = () => localStorage.setItem('gd.prefs', JSON.stringify(prefs));
 
 const ui = { view: 'today', day: null, today: dayKey(new Date()), persisted: false };
@@ -317,6 +321,14 @@ function renderSettings() {
   fill($('#view-settings'),
     h('div', { class: 'h-head' }, h('h2', {}, 'Settings')),
     h('section', { class: 'card set' }, h('h3', {}, 'Google Drive sync'), drive),
+    h('section', { class: 'card set' }, h('h3', {}, 'Holding + / −'),
+      h('div', { class: 'set-row' }, h('span', {}, 'Step every'),
+        seg(STEP_OPTIONS.map((ms) => [ms, `${ms / 1000}s`]), prefs.stepMs, (v) => { prefs.stepMs = v; savePrefs(); renderSettings(); }, 'Step time')),
+      h('div', { class: 'set-row' }, h('span', {}, 'Accelerate'),
+        seg([[false, 'Off'], [true, 'On']], prefs.accelerate, (v) => { prefs.accelerate = v; savePrefs(); renderSettings(); }, 'Accelerate')),
+      h('p', { class: 'muted small' }, prefs.accelerate
+        ? `Starts at one step per ${prefs.stepMs / 1000}s and speeds up the longer you hold: ±10 in about ${timeToMax()}s.`
+        : `One step per ${prefs.stepMs / 1000}s: ±10 after ${timeToMax()}s.`)),
     h('section', { class: 'card set' }, h('h3', {}, 'Share gain/drain'),
       h('p', {}, 'Scan to open the app on a phone, then tap Install.'),
       h('img', { class: 'qr', src: 'icons/qr.svg', width: '200', height: '200', alt: `QR code for ${APP_URL}` }),
@@ -335,6 +347,13 @@ function renderSettings() {
     h('div', { class: 'about' },
       h('div', { class: 'wm' }, h('span', { class: 'g' }, 'gain'), '/', h('span', { class: 'd' }, 'drain')),
       h('p', { class: 'muted small' }, `Manage your energy, not your time · v${APP_VERSION}`)));
+}
+
+/** Seconds of holding needed to reach MAX_STEP with the current settings. */
+function timeToMax() {
+  let ms = 0;
+  while (holdValue(ms, prefs) < MAX_STEP) ms += 10;
+  return (Math.ceil(ms / 100) / 10).toFixed(1);
 }
 
 function shareLink() {
@@ -440,14 +459,14 @@ function holdButton(btn, dir) {
   }
 
   function tick() {
-    const secs = (performance.now() - st.t0) / 1000;
-    const value = Math.min(MAX_STEP, Math.max(1, Math.floor(secs)));
+    const ms = performance.now() - st.t0;
+    const value = holdValue(ms, prefs);
     if (value !== st.value) {
       st.value = value;
-      buzz(value === MAX_STEP ? [30, 60, 30] : 12);
+      buzz(value === MAX_STEP ? MAX_BUZZ : TICK);
       paint();
     }
-    if (!st.shown && secs > 0.25) {
+    if (!st.shown && ms > 250) {
       st.shown = true;
       paint();
       overlay.classList.add('show');
@@ -456,6 +475,7 @@ function holdButton(btn, dir) {
 
   function start(id) {
     st = { id, t0: performance.now(), value: 1, out: false, shown: false };
+    buzz(TICK); // "1"
     btn.classList.add('pressed');
     st.timer = setInterval(tick, 40);
   }
@@ -507,7 +527,6 @@ function holdButton(btn, dir) {
 }
 
 function logEntry(value) {
-  buzz(25);
   const entry = createEntry(value);
   store.insert(entry).catch(() => toast('Could not save. Is storage full?'));
   sheet.open(entry);

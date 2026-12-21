@@ -62,6 +62,28 @@ export function formatSigned(value, digits = 0) {
   return (value > 0 ? '+' : '−') + abs;
 }
 
+// ---------- holding + / −
+
+export const STEP_OPTIONS = [400, 600, 800, 1000];
+export const ACCEL_FACTOR = 0.75; // with acceleration, each step takes 75% as long as the one before
+export const MIN_STEP_MS = 120;
+
+/**
+ * Value reached after holding for ms. Starts at 1; one more per step, up to MAX_STEP.
+ * Without acceleration every step takes stepMs; with it, steps shrink towards MIN_STEP_MS.
+ */
+export function holdValue(ms, { stepMs = 600, accelerate = false } = {}) {
+  let value = 1;
+  let next = stepMs;
+  let interval = stepMs;
+  while (value < MAX_STEP && ms >= next) {
+    value++;
+    if (accelerate) interval = Math.max(MIN_STEP_MS, interval * ACCEL_FACTOR);
+    next += interval;
+  }
+  return value;
+}
+
 // ---------- entries
 
 export function createEntry(value, { ts = Date.now(), comment = '', now = Date.now() } = {}) {

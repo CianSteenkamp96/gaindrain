@@ -1,6 +1,6 @@
 // gain/drain service worker.
 // Bump CACHE on each deploy so clients drop the old precache and pick up new assets.
-const CACHE = 'gaindrain-v1';
+const CACHE = 'gaindrain-v2';
 
 const ASSETS = [
   './',

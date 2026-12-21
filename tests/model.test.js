@@ -115,3 +115,20 @@ test('stats leave out empty days and fill period gaps with null', () => {
   assert.equal(computeStats(list, 'all', now).months.map((m) => m.key).join(), '2026-10,2026-11,2026-12');
   assert.equal(computeStats(list, 'all', now).months[1].avg, null);
 });
+
+test('hold steps: steady and accelerating', async () => {
+  const { holdValue } = await import('../js/model.js');
+  assert.equal(holdValue(0), 1);
+  assert.equal(holdValue(599), 1);
+  assert.equal(holdValue(600), 2);
+  assert.equal(holdValue(3000), 6);
+  assert.equal(holdValue(60_000), 10, 'caps at 10');
+  assert.equal(holdValue(1999, { stepMs: 1000 }), 2);
+  // accelerate at 600 ms: steps of 600, 450, 337.5, 253.1, 189.8, 142.4, 120, 120, 120
+  assert.equal(holdValue(600, { accelerate: true }), 2);
+  assert.equal(holdValue(1049, { accelerate: true }), 2);
+  assert.equal(holdValue(1050, { accelerate: true }), 3);
+  // cumulative: 600, 1050, 1387.5, 1640.6, 1830.5, 1972.9, 2092.9, 2212.9, 2332.9
+  assert.equal(holdValue(2332, { accelerate: true }), 9);
+  assert.equal(holdValue(2333, { accelerate: true }), 10);
+});
