@@ -69,19 +69,42 @@ export const ACCEL_FACTOR = 0.75; // with acceleration, each step takes 75% as l
 export const MIN_STEP_MS = 120;
 
 /**
- * Value reached after holding for ms. Starts at 1; one more per step, up to MAX_STEP.
- * Without acceleration every step takes stepMs; with it, steps shrink towards MIN_STEP_MS.
+ * When each step of a hold happens, in ms after the press: the times the value becomes
+ * 2, 3, … MAX_STEP. Without acceleration every step takes stepMs; with it, steps shrink
+ * towards MIN_STEP_MS.
  */
-export function holdValue(ms, { stepMs = 600, accelerate = false } = {}) {
-  let value = 1;
-  let next = stepMs;
+export function holdSchedule({ stepMs = 600, accelerate = false } = {}) {
+  const times = [];
+  let t = 0;
   let interval = stepMs;
-  while (value < MAX_STEP && ms >= next) {
-    value++;
+  for (let v = 2; v <= MAX_STEP; v++) {
+    t += interval;
+    times.push(Math.round(t));
     if (accelerate) interval = Math.max(MIN_STEP_MS, interval * ACCEL_FACTOR);
-    next += interval;
   }
-  return value;
+  return times;
+}
+
+/** Value reached after holding for ms. Starts at 1; one more per step, up to MAX_STEP. */
+export function holdValue(ms, opts) {
+  return 1 + holdSchedule(opts).filter((t) => ms >= t).length;
+}
+
+/**
+ * One vibration pattern for a whole hold, so the phone plays a pulse at every step by
+ * itself instead of relying on JavaScript timers. Format: [on, off, on, off, …] in ms.
+ * fromMs: start partway through a hold (no pulse at that moment, just the remaining steps).
+ */
+export function holdPattern(schedule, { tick = 40, max = [60, 80, 60], fromMs = 0 } = {}) {
+  const pattern = fromMs === 0 ? [tick] : [0];
+  let at = fromMs + pattern[0]; // when the current pulse ends
+  schedule.forEach((t, i) => {
+    if (t <= fromMs) return;
+    const pulse = i === schedule.length - 1 ? max : [tick];
+    pattern.push(Math.max(0, Math.round(t - at)), ...pulse);
+    at = t + pulse.reduce((a, b) => a + b, 0);
+  });
+  return pattern;
 }
 
 // ---------- entries

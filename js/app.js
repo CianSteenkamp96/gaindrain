@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as sync from './sync.js';
 import { APP_VERSION, APP_URL } from './config.js';
 import {
-  MAX_STEP, STEP_OPTIONS, holdValue, PARTS, WEEKDAYS, RANGES, dayKey, dateFromKey, addDays, level, formatSigned,
+  MAX_STEP, STEP_OPTIONS, holdValue, holdSchedule, holdPattern, PARTS, WEEKDAYS, RANGES, dayKey, dateFromKey, addDays, level, formatSigned,
   summarize, byDay, live, createEntry, sanitizeEntry, suggest, computeStats,
 } from './model.js';
 import { renderChart } from './charts.js';
@@ -31,8 +31,10 @@ const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const buzz = (pattern) => navigator.vibrate?.(pattern);
 
 // Each step of a hold gives a short vibration; reaching the max gives a double one.
-const TICK = 30;
-const MAX_BUZZ = [40, 70, 40];
+// The whole rhythm is handed to the phone at once (see holdPattern) and cancelled on release.
+// Chrome blocks vibration until the page has had one tap, so the very first hold after
+// opening the app is silent.
+const VIBRATION = { tick: 40, max: [60, 80, 60] };
 
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const fmtLong = (d) => d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
@@ -463,7 +465,6 @@ function holdButton(btn, dir) {
     const value = holdValue(ms, prefs);
     if (value !== st.value) {
       st.value = value;
-      buzz(value === MAX_STEP ? MAX_BUZZ : TICK);
       paint();
     }
     if (!st.shown && ms > 250) {
@@ -474,8 +475,8 @@ function holdButton(btn, dir) {
   }
 
   function start(id) {
-    st = { id, t0: performance.now(), value: 1, out: false, shown: false };
-    buzz(TICK); // "1"
+    st = { id, t0: performance.now(), value: 1, out: false, shown: false, schedule: holdSchedule(prefs) };
+    buzz(holdPattern(st.schedule, VIBRATION)); // "1" now, then a pulse at every step
     btn.classList.add('pressed');
     st.timer = setInterval(tick, 40);
   }
@@ -483,6 +484,7 @@ function holdButton(btn, dir) {
   function end(commit) {
     if (!st) return;
     clearInterval(st.timer);
+    buzz(0); // stop the rest of the rhythm
     const value = dir * st.value;
     const ok = commit && !st.out;
     st = null;
@@ -504,6 +506,8 @@ function holdButton(btn, dir) {
     const out = e.clientX < r.left - m || e.clientX > r.right + m || e.clientY < r.top - m || e.clientY > r.bottom + m;
     if (out !== st.out) {
       st.out = out;
+      // Silent while it would cancel; pick the rhythm up again on sliding back.
+      buzz(out ? 0 : holdPattern(st.schedule, { ...VIBRATION, fromMs: performance.now() - st.t0 }));
       paint();
     }
   });

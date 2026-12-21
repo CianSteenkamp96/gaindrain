@@ -132,3 +132,28 @@ test('hold steps: steady and accelerating', async () => {
   assert.equal(holdValue(2332, { accelerate: true }), 9);
   assert.equal(holdValue(2333, { accelerate: true }), 10);
 });
+
+test('hold vibration: one pulse per step, double pulse at the max', async () => {
+  const { holdSchedule, holdPattern, holdValue } = await import('../js/model.js');
+  const steady = holdSchedule({ stepMs: 600 });
+  assert.deepEqual(steady, [600, 1200, 1800, 2400, 3000, 3600, 4200, 4800, 5400]);
+  const p = holdPattern(steady, { tick: 40, max: [60, 80, 60] });
+  // pulse at 0, then gaps so each pulse starts exactly at its step time
+  assert.deepEqual(p.slice(0, 5), [40, 560, 40, 560, 40]);
+  let t = 0; const starts = [];
+  for (let i = 0; i < p.length; i++) { if (i % 2 === 0 && p[i] > 0) starts.push(t); t += p[i]; }
+  assert.deepEqual(starts.slice(0, 9), [0, ...steady.slice(0, 8)]);
+  assert.deepEqual(p.slice(-3), [60, 80, 60], 'double pulse at 10');
+  assert.equal(starts.length, 11, '1 + 8 single steps + the 2 halves of the max pulse');
+  // every step of an accelerated hold gets a pulse, and gaps never go negative
+  const fast = holdSchedule({ stepMs: 400, accelerate: true });
+  const pf = holdPattern(fast);
+  assert.ok(pf.every((x) => x >= 0));
+  assert.equal(pf.filter((x, i) => i % 2 === 0).length, 1 + 9 + 1);
+  // resuming partway: no pulse now, remaining steps only
+  const r = holdPattern(steady, { fromMs: 2000 });
+  assert.equal(r[0], 0);
+  assert.equal(r[1], 400, 'next step (2400) is 400 ms away');
+  // schedule and value agree
+  for (const ms of steady) assert.equal(holdValue(ms - 1), holdValue(ms) - 1);
+});
