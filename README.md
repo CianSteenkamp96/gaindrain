@@ -52,7 +52,7 @@ There's nothing to install: both commands use only Python and Node themselves.
 
 The app is hosted on GitHub Pages at <https://ciansteenkamp96.github.io/gaindrain/>. To set it up, go to the repository's **Settings → Pages** and choose **Deploy from a branch**, branch `main`, folder `/ (root)`.
 
-Change the `CACHE` name in `sw.js` every time you deploy. Otherwise the service worker keeps serving the old files. After a deploy, installed copies pick up the update on the next-but-one open: the first open downloads the new version, the second runs it.
+Change the `CACHE` name in `sw.js` every time you deploy. Otherwise the service worker keeps serving the old files. After a deploy, an open or resumed app downloads the new version in the background and reloads into it within a few seconds (or, if you're mid-entry, the next time it goes to the background).
 
 To turn on Drive sync, follow [SETUP-GOOGLE.md](SETUP-GOOGLE.md).
 

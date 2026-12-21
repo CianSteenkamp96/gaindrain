@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
 
 // Where the app is hosted. The QR code in icons/qr.svg points here (see README to regenerate it).
 export const APP_URL = 'https://ciansteenkamp96.github.io/gaindrain/';

@@ -667,6 +667,29 @@ function checkDay() {
   }
 }
 
+// ---------- updates: a new version installs in the background, then the app reloads into it
+// straight away if you're not in the middle of something, or else the next time it's hidden.
+
+function setupUpdates() {
+  const sw = navigator.serviceWorker;
+  const hadController = Boolean(sw.controller); // first visit: nothing to update from
+  let reg = null;
+  sw.register('./sw.js').then((r) => (reg = r)).catch(() => {});
+  // An installed app resumed from the background doesn't navigate, so check for updates ourselves.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) reg?.update().catch(() => {});
+  });
+  let pending = false;
+  const busy = () => $('#sheet').classList.contains('open') || $('#editor').open || $('#hold').classList.contains('show');
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController || pending) return;
+    pending = true;
+    if (!busy()) return location.reload();
+    toast('Update ready', { label: 'Reload', run: () => location.reload() });
+    document.addEventListener('visibilitychange', () => document.hidden && location.reload());
+  });
+}
+
 async function init() {
   await store.load();
   ui.persisted = (await navigator.storage?.persist?.().catch(() => false)) ?? false;
@@ -716,7 +739,7 @@ async function init() {
   });
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    setupUpdates();
   }
 }
 

@@ -1,6 +1,8 @@
 // gain/drain service worker.
 // Bump CACHE on each deploy so clients drop the old precache and pick up new assets.
-const CACHE = 'gaindrain-v2';
+// GitHub Pages sends max-age=600, so every fetch here skips the browser's HTTP cache:
+// otherwise a new version could precache the old files.
+const CACHE = 'gaindrain-v3';
 
 const ASSETS = [
   './',
@@ -22,7 +24,7 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -46,7 +48,7 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(req, { ignoreSearch: true });
 
-    const network = fetch(req)
+    const network = fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) return cache.put(req, res.clone()).then(() => res);
         return res;
