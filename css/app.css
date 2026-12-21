@@ -255,6 +255,10 @@ td:first-child, th:first-child { text-align: left; }
 .set h3 { font-size: 13px; color: var(--muted); font-weight: 500; margin-bottom: 8px; }
 .set p { font-size: 14px; }
 .set p + p { margin-top: 6px; }
+.touch-none { touch-action: none; }
+.choice-actions { display: grid; gap: 8px; margin-top: 16px; }
+.choice-actions .btn { width: 100%; }
+dialog.choice p { margin-top: 8px; }
 .vlog { margin-top: 12px; padding: 10px; background: #000; border: 1px solid var(--line); border-radius: 10px; font: 11px/1.5 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; min-height: 3em; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 10px; flex-wrap: wrap; font-size: 14px; }
 .about { text-align: center; margin: 40px 0 20px; }

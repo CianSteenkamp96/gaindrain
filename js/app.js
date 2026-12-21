@@ -7,6 +7,12 @@ import {
 } from './model.js';
 import { renderChart } from './charts.js';
 
+// Refuse to run inside someone else's page (clickjacking).
+if (window.top !== window.self) {
+  document.body.textContent = 'Open gain/drain directly.';
+  throw new Error('gain/drain must not be framed');
+}
+
 // ---------- helpers
 
 const $ = (sel) => document.querySelector(sel);
@@ -307,14 +313,14 @@ function renderSettings() {
   const nDays = byDay(entries).size;
 
   let drive;
-  if (sync.configured) sync.preload().catch(() => {}); // so the sign-in popup opens straight from the tap
   if (!sync.configured) {
     drive = [h('p', { class: 'muted' }, 'Drive sync is not set up for this copy of the app. See SETUP-GOOGLE.md.')];
   } else if (!s.account) {
     drive = [
       h('p', {}, 'Sign in to back up your entries to your own Google Drive and see them on all your devices.'),
       h('p', { class: 'muted small' }, 'Only a hidden app folder is used; the app cannot see anything else in your Drive.'),
-      h('div', { class: 'btn-row' }, h('button', { class: 'btn', onclick: signIn }, 'Sign in with Google')),
+      // Google's script loads only once you reach for the button, not on every visit to Settings.
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn', onpointerdown: () => sync.preload().catch(() => {}), onclick: signIn }, 'Sign in with Google')),
     ];
   } else {
     const status = {
@@ -357,7 +363,8 @@ function renderSettings() {
       h('p', { class: 'muted small' }, ui.persisted ? 'The browser has agreed not to clear it automatically.' : 'Install the app to your home screen so the browser keeps your data.'),
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn ghost', onclick: exportData }, 'Export JSON'),
-        h('button', { class: 'btn ghost', onclick: () => $('#importFile').click() }, 'Import JSON'))),
+        h('button', { class: 'btn ghost', onclick: () => $('#importFile').click() }, 'Import JSON'),
+        h('button', { class: 'btn danger', onclick: eraseDevice }, 'Erase this device'))),
     h('div', { class: 'about' },
       h('div', { class: 'wm' }, h('span', { class: 'g' }, 'gain'), '/', h('span', { class: 'd' }, 'drain')),
       h('p', { class: 'muted small' }, `Manage your energy, not your time · v${APP_VERSION}`)));
@@ -373,7 +380,7 @@ function timeToMax() {
 function vibrationTestCard() {
   const btn = (label, run) => h('button', { class: 'btn ghost small', onclick: run }, label);
   let timer = null;
-  const holdTest = h('button', { class: 'btn ghost small', style: 'touch-action:none' }, 'Hold me');
+  const holdTest = h('button', { class: 'btn ghost small touch-none' }, 'Hold me');
   holdTest.addEventListener('contextmenu', (e) => e.preventDefault());
   holdTest.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -417,20 +424,79 @@ async function copyLink() {
   }
 }
 
+/** A small modal with buttons. Resolves to the chosen value, or null if dismissed. */
+function choose(title, message, options) {
+  return new Promise((resolve) => {
+    const dlg = h('dialog', { class: 'choice' },
+      h('h2', {}, title),
+      h('p', { class: 'muted small' }, message),
+      h('div', { class: 'choice-actions' }, options.map((o) =>
+        h('button', { class: `btn ${o.kind ?? 'ghost'}`, onclick: () => { resolve(o.value); dlg.close(); } }, o.label))));
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(null); });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+let syncHold = false; // no syncing while the user decides what to do with another account's entries
+
 async function signIn() {
   try {
+    syncHold = true;
     await sync.signIn();
+    const email = sync.getState().account.email;
+    const previous = sync.lastAccount();
+    const count = live(store.all()).length;
+    if (previous && previous !== email && count > 0) {
+      const pick = await choose('Different Google account',
+        `This device has ${plural(count, 'entry', 'entries')} that belong to ${previous}. What should happen to them?`,
+        [
+          { label: `Start fresh as ${email}`, value: 'fresh', kind: '' },
+          { label: `Merge them into ${email}`, value: 'merge' },
+          { label: 'Cancel', value: null },
+        ]);
+      if (pick === 'fresh') await store.clearAll();
+      if (!pick) {
+        sync.signOut();
+        return toast('Signed out. Nothing was synced');
+      }
+    }
     toast('Signed in');
+    syncHold = false;
     runSync(true);
   } catch (e) {
     toast(e.message || 'Sign-in failed');
+  } finally {
+    syncHold = false;
   }
 }
 
-function signOut() {
-  if (!confirm('Sign out of Google? Your entries stay on this device.')) return;
+async function signOut() {
+  const pick = await choose('Sign out of Google?', 'Your Google Drive copy stays as it is. Other devices keep syncing.', [
+    { label: 'Sign out, keep entries here', value: 'keep', kind: '' },
+    { label: 'Sign out and erase this device', value: 'erase', kind: 'danger' },
+    { label: 'Cancel', value: null },
+  ]);
+  if (!pick) return;
   sync.signOut();
-  toast('Signed out');
+  if (pick === 'erase') {
+    await store.clearAll();
+    sync.forgetLastAccount();
+  }
+  toast(pick === 'erase' ? 'Signed out and erased' : 'Signed out');
+}
+
+async function eraseDevice() {
+  const n = live(store.all()).length;
+  const signedIn = Boolean(sync.getState().account);
+  const pick = await choose('Erase this device?',
+    `This removes all ${plural(n, 'entry', 'entries')} from this phone. Export first if you want a copy.` +
+      (signedIn ? ' You are signed in, so your Google Drive copy stays and will sync back; sign out first to keep this device empty.' : ''),
+    [{ label: 'Erase', value: true, kind: 'danger' }, { label: 'Cancel', value: false }]);
+  if (!pick) return;
+  await store.clearAll();
+  if (!signedIn) sync.forgetLastAccount();
+  toast('This device is erased');
 }
 
 function exportData() {
@@ -446,7 +512,7 @@ function exportData() {
 async function importData(file) {
   try {
     const data = JSON.parse(await file.text());
-    const list = (Array.isArray(data) ? data : data?.entries ?? []).map(sanitizeEntry).filter(Boolean);
+    const list = (Array.isArray(data) ? data : data?.entries ?? []).map((e) => sanitizeEntry(e)).filter(Boolean);
     if (!list.length) return toast('No entries found in that file');
     const changed = await store.mergeIn(list, 'local');
     toast(changed ? `Imported ${plural(changed, 'change')}` : 'Already up to date');
@@ -468,7 +534,7 @@ function scheduleSync(delay = 1500) {
 }
 
 async function runSync(interactive) {
-  if (!sync.configured || !sync.getState().account) return;
+  if (!sync.configured || !sync.getState().account || syncHold) return;
   if (sync.isSyncing()) return void (syncDirty = true);
   syncDirty = false;
   try {
@@ -683,10 +749,10 @@ const editor = (() => {
   $('#edUp').addEventListener('click', () => step(1));
   $('#edCancel').addEventListener('click', () => dlg.close());
   $('#edDelete').addEventListener('click', () => {
-    const id = current.id;
+    const { id, comment } = current; // the note is kept in memory only, for Undo
     store.remove(id);
     dlg.close();
-    toast('Entry deleted', { label: 'Undo', run: () => store.update(id, { deleted: false }) });
+    toast('Entry deleted', { label: 'Undo', run: () => store.update(id, { deleted: false, comment }) });
   });
   $('#edForm').addEventListener('submit', (e) => {
     e.preventDefault();

@@ -47,7 +47,16 @@ test('sanitize rejects bad entries', () => {
   assert.equal(sanitizeEntry({ id: 'a', ts: 1, value: 11 }), null);
   assert.equal(sanitizeEntry({ id: 'a', ts: 1, value: 1.5 }), null);
   assert.equal(sanitizeEntry({ ts: 1, value: 1 }), null);
-  assert.deepEqual(sanitizeEntry({ id: 'a', ts: 5, value: -3, comment: 7 }), { id: 'a', ts: 5, value: -3, comment: '', updatedAt: 5, deleted: false });
+  const ts = at(2026, 6, 1);
+  assert.deepEqual(sanitizeEntry({ id: 'a', ts, value: -3, comment: 7 }), { id: 'a', ts, value: -3, comment: '', updatedAt: ts, deleted: false });
+  const now = at(2026, 12, 21);
+  assert.equal(sanitizeEntry({ id: 'a', ts: 1e300, value: 1 }, now), null, 'absurd time');
+  assert.equal(sanitizeEntry({ id: 'a', ts: 5, value: 1 }, now), null, 'before 2000');
+  assert.equal(sanitizeEntry({ id: 'a', ts: now + 3 * 86_400_000, value: 1 }, now), null, 'future');
+  assert.equal(sanitizeEntry({ id: '<img>', ts, value: 1 }, now), null, 'odd id');
+  assert.equal(sanitizeEntry({ id: 'a', ts, value: 1, updatedAt: 1e308 }, now).updatedAt, now + 86_400_000, 'updatedAt clamped');
+  assert.equal(sanitizeEntry({ id: 'a', ts, value: 1, comment: 'secret', deleted: true }, now).comment, '', 'tombstones carry no text');
+  assert.equal(Object.getPrototypeOf(sanitizeEntry(JSON.parse(`{"id":"a","ts":${ts},"value":1,"__proto__":{"x":1}}`), now)), Object.prototype);
 });
 
 test('summary splits gains and drains', () => {
@@ -133,3 +142,10 @@ test('hold steps: steady and accelerating', async () => {
   assert.equal(holdValue(2333, { accelerate: true }), 10);
 });
 
+
+test('sanitizeEntry ignores extra arguments from Array.map', async () => {
+  const { sanitizeEntry } = await import('../js/model.js');
+  const ts = Date.now() - 1000;
+  const list = [{ id: 'a', ts, value: 1 }, { id: 'b', ts, value: 2 }].map((e) => sanitizeEntry(e));
+  assert.equal(list.filter(Boolean).length, 2);
+});

@@ -13,6 +13,12 @@ const KEY = { token: 'gd.token', account: 'gd.account', fileId: 'gd.fileId', las
 
 export const configured = Boolean(GOOGLE_CLIENT_ID);
 
+// The account this device's entries were last synced with. Survives sign-out on purpose,
+// so signing in as someone else can't silently mix two people's entries.
+const LAST_ACCOUNT = 'gd.lastAccount';
+export const lastAccount = () => localStorage.getItem(LAST_ACCOUNT);
+export const forgetLastAccount = () => localStorage.removeItem(LAST_ACCOUNT);
+
 /** The access token is missing or expired; getting a new one needs a tap from the user. */
 export class ReconnectNeeded extends Error {}
 
@@ -101,10 +107,11 @@ export async function signIn() {
   set({ account, status: 'idle', error: null });
 }
 
-/** Forget the Google account on this device. Local entries stay. */
+/**
+ * Forget the Google account on this device. The grant itself isn't revoked, so other devices
+ * keep syncing; revoke it at myaccount.google.com/permissions to cut off every device.
+ */
 export function signOut() {
-  const t = read(KEY.token);
-  if (t && window.google?.accounts) google.accounts.oauth2.revoke(t.access_token, () => {});
   Object.values(KEY).forEach((k) => localStorage.removeItem(k));
   set({ account: null, status: 'off', lastSync: null, error: null });
 }
@@ -130,7 +137,7 @@ async function findFile(token) {
 
 async function download(token, id) {
   const data = await api(token, `${FILES}/${id}?alt=media`);
-  return (Array.isArray(data?.entries) ? data.entries : []).map(sanitizeEntry).filter(Boolean);
+  return (Array.isArray(data?.entries) ? data.entries : []).map((e) => sanitizeEntry(e)).filter(Boolean);
 }
 
 async function createFile(token, payload) {
@@ -186,6 +193,7 @@ export async function sync(localEntries, { interactive = false } = {}) {
     write(KEY.fileId, id);
     const lastSync = Date.now();
     write(KEY.lastSync, lastSync);
+    localStorage.setItem(LAST_ACCOUNT, state.account.email);
     set({ status: 'idle', lastSync });
     return merged;
   } catch (e) {

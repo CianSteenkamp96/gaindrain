@@ -34,6 +34,12 @@ export let ready = false;
 export async function load() {
   db = await openDb();
   entries = (await run('readonly', (s) => s.getAll())) ?? [];
+  // Older versions kept the note on deleted entries; drop it.
+  const stale = entries.filter((e) => e.deleted && e.comment);
+  if (stale.length) {
+    entries = entries.map((e) => (e.deleted && e.comment ? { ...e, comment: '' } : e));
+    await save(entries.filter((e) => e.deleted && stale.some((s) => s.id === e.id)));
+  }
   ready = true;
 }
 
@@ -61,7 +67,15 @@ export function update(id, changes) {
   return save([next]);
 }
 
-export const remove = (id) => update(id, { deleted: true });
+/** Delete an entry. Its note text is erased too; only a blank marker stays, so syncs know it's gone. */
+export const remove = (id) => update(id, { deleted: true, comment: '' });
+
+/** Erase every entry on this device. */
+export async function clearAll() {
+  entries = [];
+  await run('readwrite', (s) => s.clear());
+  emit('wipe');
+}
 
 /** Merge entries from Drive or an import. Resolves to the number of entries that changed. */
 export async function mergeIn(incoming, reason) {

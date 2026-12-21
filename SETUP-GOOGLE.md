@@ -66,15 +66,14 @@ This is the only scope the app asks for. It does not give access to your other D
 25. Under **Authorized JavaScript origins**, click **Add URI** and enter:
     - `https://<github-user>.github.io`
 
-    Then add one more for testing on your own computer:
-    - `http://localhost:8000`
+    Only if you want to test sign-in on your own computer, also add `http://localhost:8000`, and remove it again when you're done, so the live site is the only place sign-in works.
 
     Enter only the origin: scheme, host, and port if there is one. Don't add `/gaindrain/`, a trailing slash, or any other path. Google rejects origins that include a path.
 26. Leave **Authorized redirect URIs** empty. The app uses Google's token popup flow, which doesn't need them.
 27. Click **Create**.
 28. A dialog shows your **Client ID**. It looks like `1234567890-abc123def456.apps.googleusercontent.com`. Copy it. You can see it again later on the **Clients** page.
 
-    Google may also show a client secret. The app doesn't use it, so you can ignore it and don't need to store it.
+    Google may also show a client secret, or offer a `client_secret….json` download. The app doesn't use it: don't download it, and never commit it (the repo's `.gitignore` blocks it as a safety net).
 
 Google says changes to client settings can take from 5 minutes to a few hours to take effect. If sign-in fails right away with an origin error, wait a bit and try again.
 
@@ -111,7 +110,11 @@ Google automatically deletes OAuth clients that haven't been used for six months
 
 Do the same on each device you want to keep in sync.
 
-Signing out (in Settings) forgets the Google account on that device. Your entries stay on the device.
+Signing out (in Settings) forgets the Google account on that device. You choose whether the entries stay on the device or are erased from it; your Drive copy and your other devices are not affected. To cut off **every** device at once, revoke the app at <https://myaccount.google.com/permissions>.
+
+If someone signs in on a device that holds another account's entries, the app asks first whether to start fresh or merge, so two people's entries never mix by accident.
+
+Besides its own file, the app reads only your Google account's email address and name, to show who is signed in.
 
 ### The "Google hasn't verified this app" screen
 

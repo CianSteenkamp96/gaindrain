@@ -96,19 +96,29 @@ export function createEntry(value, { ts = Date.now(), comment = '', now = Date.n
   return { id: crypto.randomUUID(), ts, value, comment, updatedAt: now, deleted: false };
 }
 
-/** Validate an entry from an import or from Drive. Returns a clean copy or null. */
-export function sanitizeEntry(raw) {
+const EARLIEST = Date.UTC(2000, 0, 1);
+const DAY_MS = 86_400_000;
+
+/**
+ * Validate an entry from an import or from Drive. Returns a clean copy or null.
+ * Times must be real dates (2000 → tomorrow), so a crafted file cannot break stats or
+ * win every future sync merge with a huge updatedAt.
+ */
+export function sanitizeEntry(raw, now = Date.now()) {
   if (!raw || typeof raw !== 'object') return null;
   const { id, ts, value, comment = '', updatedAt, deleted = false } = raw;
-  if (typeof id !== 'string' || !id || id.length > 100) return null;
-  if (!Number.isFinite(ts) || !Number.isInteger(value) || value === 0 || Math.abs(value) > MAX_STEP) return null;
+  const latest = now + DAY_MS;
+  if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) return null;
+  if (!Number.isFinite(ts) || ts < EARLIEST || ts > latest) return null;
+  if (!Number.isInteger(value) || value === 0 || Math.abs(value) > MAX_STEP) return null;
+  const isDeleted = deleted === true;
   return {
     id,
     ts,
     value,
-    comment: typeof comment === 'string' ? comment.slice(0, 500) : '',
-    updatedAt: Number.isFinite(updatedAt) ? updatedAt : ts,
-    deleted: deleted === true,
+    comment: isDeleted || typeof comment !== 'string' ? '' : comment.slice(0, 500),
+    updatedAt: Number.isFinite(updatedAt) && updatedAt >= EARLIEST ? Math.min(updatedAt, latest) : ts,
+    deleted: isDeleted,
   };
 }
 
@@ -221,7 +231,7 @@ function periods(days, keyOf, next) {
   const keys = [...groups.keys()];
   const last = keys[keys.length - 1];
   const out = [];
-  for (let k = keys[0]; k <= last; k = next(k)) {
+  for (let k = keys[0], guard = 0; k <= last && guard < 5000; k = next(k), guard++) {
     const nets = groups.get(k) ?? [];
     out.push({ key: k, avg: mean(nets), days: nets.length });
   }
