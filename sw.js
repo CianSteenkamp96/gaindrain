@@ -2,7 +2,7 @@
 // Bump CACHE on each deploy so clients drop the old precache and pick up new assets.
 // GitHub Pages sends max-age=600, so every fetch here skips the browser's HTTP cache:
 // otherwise a new version could precache the old files.
-const CACHE = 'gaindrain-v4';
+const CACHE = 'gaindrain-v5';
 
 const ASSETS = [
   './',

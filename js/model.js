@@ -90,23 +90,6 @@ export function holdValue(ms, opts) {
   return 1 + holdSchedule(opts).filter((t) => ms >= t).length;
 }
 
-/**
- * One vibration pattern for a whole hold, so the phone plays a pulse at every step by
- * itself instead of relying on JavaScript timers. Format: [on, off, on, off, …] in ms.
- * fromMs: start partway through a hold (no pulse at that moment, just the remaining steps).
- */
-export function holdPattern(schedule, { tick = 40, max = [60, 80, 60], fromMs = 0 } = {}) {
-  const pattern = fromMs === 0 ? [tick] : [0];
-  let at = fromMs + pattern[0]; // when the current pulse ends
-  schedule.forEach((t, i) => {
-    if (t <= fromMs) return;
-    const pulse = i === schedule.length - 1 ? max : [tick];
-    pattern.push(Math.max(0, Math.round(t - at)), ...pulse);
-    at = t + pulse.reduce((a, b) => a + b, 0);
-  });
-  return pattern;
-}
-
 // ---------- entries
 
 export function createEntry(value, { ts = Date.now(), comment = '', now = Date.now() } = {}) {
