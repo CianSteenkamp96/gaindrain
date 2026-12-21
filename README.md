@@ -1,0 +1,76 @@
+# gain/drain
+
+gain/drain is a small personal web app (PWA) for tracking where your energy goes. During the day, tap **+** when something gives you energy and **−** when something takes it. Add a note if you like. Over time the History and Stats views show which times of day, weekdays and activities are gains and which are drains. It's plain HTML, CSS and JavaScript with no build step and no dependencies, and it works offline.
+
+## Get it
+
+<img src="icons/qr.svg" width="180" alt="QR code for https://ciansteenkamp96.github.io/gaindrain/">
+
+Scan the code with your phone's camera, or open <https://ciansteenkamp96.github.io/gaindrain/>. In Chrome on Android, tap **Install** on the card that appears (or use the browser menu → *Install app*). Installing keeps your data safe from automatic browser clean-up and gives you a home-screen icon that works offline. Settings → *Share gain/drain* shows the same code, so you can pass the app on from your phone.
+
+## Using it
+
+- **Tap** + or − to log ±1.
+- **Hold** to log more: the value goes up by 1 for every second you hold, up to ±10. A hold shorter than a second still counts as 1.
+- **Slide your finger off** the button before letting go to cancel.
+- After each entry you can add an optional note. Suggestions come from your earlier notes.
+
+**Today** shows the day's net total, split into gains and drains. The total is coloured by level:
+
+| Net         | Colour     |
+| ----------- | ---------- |
+| −6 or lower | red-orange |
+| −5 to −1    | cyan       |
+| 0           | white      |
+| +1 to +5    | amber      |
+| +6 or more  | lime       |
+
+**History** lets you edit, delete or add entries for past days.
+
+**Stats** covers the last 7 days, 30 days, 90 days or all time, and shows:
+- average net by time of day: morning 05–12, afternoon 12–17, evening 17–05
+- average daily net per week (weeks start on Monday) and per month
+- average daily net per weekday
+- your top gains and drains, grouped by note
+
+Days with no entries are left out of the averages.
+
+## Privacy
+
+Your entries are stored in your browser (IndexedDB) on your device, and nothing leaves it unless you turn on Google Drive sync in Settings. If you do, the app stores one JSON file in Drive's hidden app data folder. Only this app can see that file; it doesn't appear in your Drive, and the app has no access to your other files. Sync runs entirely in the browser, with no server in between. You can also export and import your data as JSON in Settings.
+
+## Run locally
+
+```sh
+npm run serve    # http://localhost:8000, needs Python 3
+npm test         # unit tests, needs Node 18+
+```
+
+There's nothing to install: both commands use only Python and Node themselves.
+
+## Deploy
+
+The app is hosted on GitHub Pages at <https://ciansteenkamp96.github.io/gaindrain/>. To set it up, go to the repository's **Settings → Pages** and choose **Deploy from a branch**, branch `main`, folder `/ (root)`.
+
+Change the `CACHE` name in `sw.js` every time you deploy. Otherwise the service worker keeps serving the old files. After a deploy, installed copies pick up the update on the next-but-one open: the first open downloads the new version, the second runs it.
+
+To turn on Drive sync, follow [SETUP-GOOGLE.md](SETUP-GOOGLE.md).
+
+If the app moves to another address, change `APP_URL` in `js/config.js` and regenerate the QR code, for example with `npx qrcode -t svg -o icons/qr.svg "<new url>"`.
+
+## Files
+
+```
+index.html             app shell
+css/app.css            styles
+js/app.js              UI: views, gestures, rendering
+js/model.js            pure logic: entries, merging, stats
+js/store.js            IndexedDB storage
+js/sync.js             optional Google Drive sync
+js/charts.js           SVG charts
+js/config.js           app version, app URL and Google client ID
+sw.js                  service worker (offline cache)
+manifest.webmanifest   PWA manifest
+icons/                 app icons and the QR code (qr.svg)
+tests/                 unit tests (node --test)
+```

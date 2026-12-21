@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Track where your energy goes: tap + when something gives you energy, − when it drains you.">
+  <title>gain/drain</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body class="on-today">
+  <header class="topbar">
+    <nav class="tabs" aria-label="Views">
+      <button class="tab" data-view="today" aria-selected="true">Today</button>
+      <button class="tab" data-view="history" aria-selected="false">History</button>
+      <button class="tab" data-view="stats" aria-selected="false">Stats</button>
+    </nav>
+    <button id="syncChip" class="chip" hidden></button>
+    <button class="icon-btn" data-view="settings" aria-selected="false" aria-label="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.830l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </button>
+  </header>
+
+  <main>
+    <section id="view-today" class="view"></section>
+    <section id="view-history" class="view" hidden></section>
+    <section id="view-stats" class="view" hidden></section>
+    <section id="view-settings" class="view" hidden></section>
+  </main>
+
+  <div id="pad" class="pad">
+    <button id="btnMinus" class="pm minus" aria-label="Drain: tap for −1, hold for more">−</button>
+    <button id="btnPlus" class="pm plus" aria-label="Gain: tap for +1, hold for more">+</button>
+  </div>
+
+  <div id="hold" class="hold" aria-hidden="true">
+    <div>
+      <div id="holdNum" class="hold-num num"></div>
+      <div id="holdDots" class="hold-dots"></div>
+      <div id="holdCap" class="hold-cap"></div>
+    </div>
+  </div>
+
+  <div id="sheet" class="sheet" role="dialog" aria-label="Add a note">
+    <div class="sheet-timer"><span></span></div>
+    <div class="sheet-head">
+      <span id="sheetSaved" class="num"></span>
+      <span class="grow"></span>
+      <button id="sheetUndo" class="link">Undo</button>
+      <button id="sheetClose" class="icon-btn small" aria-label="Close">×</button>
+    </div>
+    <form id="sheetForm" class="sheet-row" autocomplete="off">
+      <input id="sheetInput" class="field" placeholder="What was it?" maxlength="200" enterkeyhint="done" aria-label="Note">
+      <button class="btn" type="submit">Save</button>
+    </form>
+    <div id="sheetChips" class="chips"></div>
+  </div>
+
+  <dialog id="editor">
+    <form id="edForm" method="dialog" autocomplete="off">
+      <h2 id="edTitle">Edit entry</h2>
+      <div class="stepper">
+        <button type="button" id="edDown" aria-label="Lower">−</button>
+        <span id="edValue" class="val num"></span>
+        <button type="button" id="edUp" aria-label="Raise">+</button>
+      </div>
+      <div class="row2">
+        <label><span class="lbl">Day</span><input id="edDate" class="field" type="date" required></label>
+        <label><span class="lbl">Time</span><input id="edTime" class="field" type="time" required></label>
+      </div>
+      <label><span class="lbl">Note</span><input id="edComment" class="field" list="edSuggest" maxlength="200" placeholder="What was it?"></label>
+      <datalist id="edSuggest"></datalist>
+      <div class="dlg-actions">
+        <button type="button" id="edDelete" class="btn danger">Delete</button>
+        <span class="grow"></span>
+        <button type="button" id="edCancel" class="btn ghost">Cancel</button>
+        <button type="submit" class="btn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input id="importFile" type="file" accept="application/json,.json" hidden>
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>

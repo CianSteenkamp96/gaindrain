@@ -1,0 +1,10 @@
+{
+  "name": "gaindrain",
+  "private": true,
+  "type": "module",
+  "description": "gain/drain: track where your energy goes. No dependencies, no build step.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8000"
+  }
+}
