@@ -41,17 +41,7 @@ const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const TICK = 50;
 const MAX_BUZZ = [60, 80, 60];
 
-// Vibration log for Settings → Vibration test: what was asked and what the phone answered.
-const vibLog = [];
-let vibLogEl = null;
-function vib(label, pattern) {
-  const result = navigator.vibrate ? navigator.vibrate(pattern) : 'unsupported';
-  const ua = navigator.userActivation;
-  const t = new Date().toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' });
-  vibLog.unshift(`${t}  ${label} → ${result}${ua ? `  tapped:${ua.hasBeenActive ? 'y' : 'n'} active:${ua.isActive ? 'y' : 'n'}` : ''}`);
-  vibLog.length = Math.min(vibLog.length, 14);
-  if (vibLogEl) vibLogEl.textContent = vibLog.join('\n');
-}
+const vib = (pattern) => navigator.vibrate?.(pattern);
 
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const fmtLong = (d) => d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
@@ -387,7 +377,6 @@ function renderSettings() {
         ? `Starts at one step per ${prefs.stepMs / 1000}s and speeds up the longer you hold: ±10 in about ${timeToMax()}s.`
         : `One step per ${prefs.stepMs / 1000}s: ±10 after ${timeToMax()}s.`)),
     keywordsCard(),
-    vibrationTestCard(),
     h('section', { class: 'card set' }, h('h3', {}, 'Share gain/drain'),
       h('p', {}, 'Scan to open the app on a phone, then tap Install.'),
       h('img', { class: 'qr', src: 'icons/qr.svg', width: '200', height: '200', alt: `QR code for ${APP_URL}` }),
@@ -426,40 +415,6 @@ function timeToMax() {
   let ms = 0;
   while (holdValue(ms, prefs) < MAX_STEP) ms += 10;
   return (Math.ceil(ms / 100) / 10).toFixed(1);
-}
-
-function vibrationTestCard() {
-  const btn = (label, run) => h('button', { class: 'btn ghost small', onclick: run }, label);
-  let timer = null;
-  const holdTest = h('button', { class: 'btn ghost small touch-none' }, 'Hold me');
-  holdTest.addEventListener('contextmenu', (e) => e.preventDefault());
-  holdTest.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    holdTest.setPointerCapture(e.pointerId);
-    let n = 1;
-    vib('hold-test 1', TICK);
-    timer = setInterval(() => vib(`hold-test ${++n}`, TICK), 500);
-  });
-  const stop = () => clearInterval(timer);
-  holdTest.addEventListener('pointerup', stop);
-  holdTest.addEventListener('pointercancel', stop);
-  const timerTest = () => {
-    let n = 0;
-    const go = () => { vib(`timer ${++n}/5`, TICK); if (n < 5) setTimeout(go, 500); };
-    go();
-  };
-  vibLogEl = h('pre', { class: 'vlog' }, vibLog.join('\n') || 'Nothing yet. Hold + or − on Today, or try the tests above.');
-  return h('section', { class: 'card set' }, h('h3', {}, 'Vibration test'),
-    h('p', { class: 'muted small' }, navigator.vibrate
-      ? 'Try each test and note which ones you feel. The log shows every vibration the app asked for, including holds on Today, and what the phone answered (true = accepted).'
-      : 'This browser does not support vibration.'),
-    h('div', { class: 'btn-row' },
-      btn('Short', () => vib('short 50ms', 50)),
-      btn('Long', () => vib('long 400ms', 400)),
-      btn('Pattern ×5', () => vib('pattern ×5', [50, 450, 50, 450, 50, 450, 50, 450, 50])),
-      btn('Timer ×5', timerTest),
-      holdTest),
-    vibLogEl);
 }
 
 function shareLink() {
@@ -628,7 +583,7 @@ function holdButton(btn, dir) {
     const value = holdValue(ms, prefs);
     if (value !== st.value) {
       st.value = value;
-      if (!st.out) vib(`${dir > 0 ? '+' : '−'} step ${value}`, value === MAX_STEP ? MAX_BUZZ : TICK);
+      if (!st.out) vib(value === MAX_STEP ? MAX_BUZZ : TICK);
       paint();
     }
     if (!st.shown && ms > 250) {
@@ -640,7 +595,7 @@ function holdButton(btn, dir) {
 
   function start(id) {
     st = { id, t0: performance.now(), value: 1, out: false, shown: false };
-    vib(`${dir > 0 ? '+' : '−'} press`, TICK); // "1"
+    vib(TICK); // "1"
     btn.classList.add('pressed');
     st.timer = setInterval(tick, 40);
   }
