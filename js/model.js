@@ -43,7 +43,35 @@ export function weekStartKey(key) {
   return dayKey(addDays(d, -((d.getDay() + 6) % 7)));
 }
 
-// ---------- values
+// ---------- when did it happen? An exact time, a part of the day, or unspecified
+
+/** Entries can say "sometime this morning" instead of an exact time; 'day' = unspecified. */
+export const WHENS = ['morning', 'afternoon', 'evening', 'day'];
+const PART_HOURS = { morning: [5, 9], afternoon: [12, 14], evening: [17, 19] }; // [starts, typical]
+
+/**
+ * The timestamp to store for something that happened on day `key`. A part of the day gets a
+ * typical hour (or now, if that is earlier), so lists stay in order; unspecified gets midnight.
+ * Exact times use `time` ("HH:MM"). Returns null if that moment hasn't happened yet.
+ */
+export function whenTs(key, when, time = '12:00', now = Date.now()) {
+  const d = dateFromKey(key);
+  const at = (h, m = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime();
+  if (when === 'day') return at(0) <= now ? at(0) : null;
+  if (PART_HOURS[when]) {
+    const [starts, typical] = PART_HOURS[when];
+    return at(starts) <= now ? Math.min(at(typical), now) : null;
+  }
+  const [h, m] = String(time).split(':').map(Number);
+  if (!Number.isInteger(h) || !Number.isInteger(m)) return null;
+  const ts = at(h, m);
+  return ts <= now + 60_000 ? ts : null;
+}
+
+/** Part of the day an entry counts towards in stats; null when unspecified. */
+export const entryPart = (e) => (e.when === 'day' ? null : PART_HOURS[e.when] ? e.when : partOf(e.ts));
+
+
 
 /** Colour band for a net value (rounded first, so averages land on the same scale). */
 export function level(value) {
@@ -92,8 +120,8 @@ export function holdValue(ms, opts) {
 
 // ---------- entries
 
-export function createEntry(value, { ts = Date.now(), comment = '', now = Date.now() } = {}) {
-  return { id: crypto.randomUUID(), ts, value, comment, updatedAt: now, deleted: false };
+export function createEntry(value, { ts = Date.now(), when = null, comment = '', now = Date.now() } = {}) {
+  return { id: crypto.randomUUID(), ts, when, value, comment, updatedAt: now, deleted: false };
 }
 
 const EARLIEST = Date.UTC(2000, 0, 1);
@@ -106,7 +134,7 @@ const DAY_MS = 86_400_000;
  */
 export function sanitizeEntry(raw, now = Date.now()) {
   if (!raw || typeof raw !== 'object') return null;
-  const { id, ts, value, comment = '', updatedAt, deleted = false } = raw;
+  const { id, ts, when = null, value, comment = '', updatedAt, deleted = false } = raw;
   const latest = now + DAY_MS;
   if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) return null;
   if (!Number.isFinite(ts) || ts < EARLIEST || ts > latest) return null;
@@ -115,6 +143,7 @@ export function sanitizeEntry(raw, now = Date.now()) {
   return {
     id,
     ts,
+    when: WHENS.includes(when) ? when : null,
     value,
     comment: isDeleted || typeof comment !== 'string' ? '' : comment.slice(0, 500),
     updatedAt: Number.isFinite(updatedAt) && updatedAt >= EARLIEST ? Math.min(updatedAt, latest) : ts,
@@ -216,6 +245,97 @@ export function rankComments(entries, limit = 5) {
   };
 }
 
+// ---------- keywords: "honde wandelen" and "honde stap" both count towards "honde"
+
+// Filler words in English, Afrikaans and Dutch that say nothing about what gave or drained energy.
+const STOPWORDS = new Set(`
+a an the and or but with without to of in on at for from by about after before during into over
+under up down out off again then so too very just my me i im we our us you your he she his her him
+they them their it its this that these those is am are was were be been being have has had do does
+did not no yes got get go went going some any all more most other own same than can will would
+should could also really still back today tonight yesterday morning afternoon evening night
+die en ek is n met van na vir by op te om nie wat jy hy sy ons hulle het sal kan maar ook toe dan
+nou al baie meer as oor uit aan tot weer dit hierdie daardie dat wees gaan word gister vandag
+de een naar voor niet ik jij je zij ze wij heb hebben maar zo deze er bij
+`.trim().split(/\s+/));
+
+const fold = (w) => w.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Meaningful words in a note, lower case, without accents, filler words or numbers. */
+export function keywords(comment) {
+  return (comment ?? '').match(/[\p{L}\p{N}]+/gu)?.map(fold).filter((w) => w.length > 1 && !/^\d+$/.test(w) && !STOPWORDS.has(w)) ?? [];
+}
+
+/**
+ * Parse the "same meaning" setting: one group per line, words separated by = or commas,
+ * e.g. "wandelen = stap = walk". Returns a list of word lists.
+ */
+export function parseSynonyms(text) {
+  return (text ?? '').split('\n')
+    .map((line) => line.split(/[=,]/).flatMap((part) => keywords(part)))
+    .filter((words) => words.length > 1);
+}
+
+/**
+ * A function mapping each word to its group key. Word endings are forgiven (hond, honde;
+ * walk, walks, walked: the shorter word must have 4+ letters and the longer may add up to 2),
+ * then same-meaning groups are joined.
+ */
+export function keywordKey(words, synonyms = []) {
+  const all = [...new Set([...words, ...synonyms.flat()])].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  const root = new Map();
+  const roots = [];
+  for (const w of all) {
+    const r = roots.find((r) => r.length >= 4 && w.length - r.length <= 2 && w.startsWith(r));
+    if (r) root.set(w, r);
+    else { roots.push(w); root.set(w, w); }
+  }
+  const alias = new Map();
+  for (const group of synonyms) {
+    const canonical = alias.get(root.get(group[0])) ?? root.get(group[0]);
+    for (const w of group) {
+      const r = root.get(w);
+      const old = alias.get(r);
+      if (old && old !== canonical) for (const [k, v] of alias) if (v === old) alias.set(k, canonical);
+      alias.set(r, canonical);
+    }
+  }
+  return (w) => {
+    const r = root.get(w) ?? w;
+    return alias.get(r) ?? r;
+  };
+}
+
+/** Top gains and drains by keyword. An entry counts once per keyword, however often it says it. */
+export function rankKeywords(entries, { synonyms = [], limit = 5 } = {}) {
+  const words = entries.map((e) => keywords(e.comment));
+  const keyOf = keywordKey(words.flat(), synonyms);
+  const groups = new Map();
+  entries.forEach((e, i) => {
+    const seen = new Set();
+    for (const w of new Set(words[i])) {
+      const k = keyOf(w);
+      let g = groups.get(k);
+      if (!g) groups.set(k, (g = { count: 0, sum: 0, forms: new Map() }));
+      g.forms.set(w, (g.forms.get(w) ?? 0) + 1);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      g.count++;
+      g.sum += e.value;
+    }
+  });
+  const rows = [...groups.values()].map((g) => ({
+    label: [...g.forms].sort((x, y) => y[1] - x[1] || x[0].length - y[0].length).slice(0, 3).map(([w]) => w).join(' / '),
+    count: g.count,
+    sum: g.sum,
+    avg: g.sum / g.count,
+  }));
+  return {
+    gains: rows.filter((r) => r.sum > 0).sort((a, b) => b.sum - a.sum || b.count - a.count).slice(0, limit),
+    drains: rows.filter((r) => r.sum < 0).sort((a, b) => a.sum - b.sum || b.count - a.count).slice(0, limit),
+  };
+}
+
 // ---------- stats (days without entries are left out of every average)
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -245,7 +365,7 @@ const nextMonth = (k) => {
   return m === 12 ? `${y + 1}-01` : `${y}-${pad2(m + 1)}`;
 };
 
-export function computeStats(entries, range = '30d', now = new Date()) {
+export function computeStats(entries, range = '30d', now = new Date(), { synonyms = [] } = {}) {
   const n = RANGES[range];
   const startKey = n ? dayKey(addDays(now, -(n - 1))) : '';
   const days = [...byDay(entries)]
@@ -260,7 +380,7 @@ export function computeStats(entries, range = '30d', now = new Date()) {
     avgDrains: mean(days.map((d) => d.drains)),
     parts: PARTS.map((p) => {
       const nets = days
-        .map((d) => d.list.filter((e) => partOf(e.ts) === p.key))
+        .map((d) => d.list.filter((e) => entryPart(e) === p.key))
         .filter((l) => l.length)
         .map((l) => summarize(l).net);
       return { ...p, avg: mean(nets), days: nets.length };
@@ -271,6 +391,8 @@ export function computeStats(entries, range = '30d', now = new Date()) {
     }),
     weeks: periods(days, weekStartKey, nextWeek),
     months: periods(days, monthOf, nextMonth),
+    unspecified: days.reduce((n, d) => n + d.list.filter((e) => e.when === 'day').length, 0),
     comments: rankComments(days.flatMap((d) => d.list)),
+    keywords: rankKeywords(days.flatMap((d) => d.list), { synonyms }),
   };
 }

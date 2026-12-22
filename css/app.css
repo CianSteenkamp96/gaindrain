@@ -85,6 +85,7 @@ body.on-today main { padding-bottom: calc(var(--pad-h) + var(--safe-b) + 24px); 
 }
 .entry-time { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .entry-val { font-weight: 600; }
+.entry-time.approx { font-size: 12px; }
 .entry-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-note.empty { color: var(--faint); }
 .empty-state { color: var(--muted); text-align: center; padding: 36px 16px; font-size: 14px; }
@@ -154,6 +155,16 @@ body.on-today main { padding-bottom: calc(var(--pad-h) + var(--safe-b) + 24px); 
 .chips::-webkit-scrollbar { display: none; }
 .chips button { white-space: nowrap; padding: 8px 12px; border-radius: 999px; background: var(--card2); font-size: 14px; }
 
+/* when did it happen? */
+.when { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.when button, .when-time {
+  padding: 6px 10px; border-radius: 999px; background: var(--card2); border: 1px solid transparent;
+  font-size: 13px; color: var(--muted); line-height: 1.3;
+}
+.when-time { width: auto; min-width: 4.5em; color-scheme: dark; outline: none; font-family: inherit; }
+.when button[aria-pressed="true"], .when-time.on { color: var(--fg); border-color: #555; }
+.when button:disabled { opacity: .35; cursor: default; }
+
 /* controls */
 .field {
   width: 100%; min-width: 0; background: #000; border: 1px solid #262626; border-radius: 12px;
@@ -191,8 +202,6 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 .stepper { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 12px 0 14px; }
 .stepper button { width: 52px; height: 52px; border-radius: 50%; background: var(--card2); font-size: 28px; font-weight: 300; }
 .stepper .val { font-size: 60px; font-weight: 200; min-width: 2.4ch; text-align: center; letter-spacing: -0.04em; }
-.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.row2 > label { min-width: 0; }
 .lbl { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 6px; }
 .dlg-actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
 
@@ -218,6 +227,8 @@ h2 { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
 }
 .card h3 .controls { display: flex; gap: 6px; flex-wrap: wrap; }
 .headline .big { font-size: 64px; font-weight: 200; letter-spacing: -0.04em; line-height: 1.05; }
+.tiles-note { margin-top: 8px; }
+textarea.field { resize: vertical; min-height: 4.5em; margin-top: 8px; font: inherit; line-height: 1.4; }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .tile { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .t-l { font-size: 13px; font-weight: 500; }

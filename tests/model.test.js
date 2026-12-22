@@ -48,7 +48,7 @@ test('sanitize rejects bad entries', () => {
   assert.equal(sanitizeEntry({ id: 'a', ts: 1, value: 1.5 }), null);
   assert.equal(sanitizeEntry({ ts: 1, value: 1 }), null);
   const ts = at(2026, 6, 1);
-  assert.deepEqual(sanitizeEntry({ id: 'a', ts, value: -3, comment: 7 }), { id: 'a', ts, value: -3, comment: '', updatedAt: ts, deleted: false });
+  assert.deepEqual(sanitizeEntry({ id: 'a', ts, value: -3, comment: 7 }), { id: 'a', ts, when: null, value: -3, comment: '', updatedAt: ts, deleted: false });
   const now = at(2026, 12, 21);
   assert.equal(sanitizeEntry({ id: 'a', ts: 1e300, value: 1 }, now), null, 'absurd time');
   assert.equal(sanitizeEntry({ id: 'a', ts: 5, value: 1 }, now), null, 'before 2000');
@@ -148,4 +148,72 @@ test('sanitizeEntry ignores extra arguments from Array.map', async () => {
   const ts = Date.now() - 1000;
   const list = [{ id: 'a', ts, value: 1 }, { id: 'b', ts, value: 2 }].map((e) => sanitizeEntry(e));
   assert.equal(list.filter(Boolean).length, 2);
+});
+
+test('when: parts of the day get a typical time, never in the future', async () => {
+  const { whenTs, entryPart } = await import('../js/model.js');
+  const now = at(2026, 12, 22, 15, 30);
+  assert.equal(whenTs('2026-12-22', 'morning', undefined, now), at(2026, 12, 22, 9));
+  assert.equal(whenTs('2026-12-22', 'afternoon', undefined, now), at(2026, 12, 22, 14));
+  assert.equal(whenTs('2026-12-22', 'evening', undefined, now), null); // not yet
+  assert.equal(whenTs('2026-12-21', 'evening', undefined, now), at(2026, 12, 21, 19));
+  assert.equal(whenTs('2026-12-22', 'day', undefined, now), at(2026, 12, 22, 0));
+  assert.equal(whenTs('2026-12-22', 'afternoon', undefined, at(2026, 12, 22, 12, 10)), at(2026, 12, 22, 12, 10)); // clamped to now
+  assert.equal(whenTs('2026-12-22', null, '08:15', now), at(2026, 12, 22, 8, 15));
+  assert.equal(whenTs('2026-12-22', null, '16:00', now), null);
+  assert.equal(whenTs('2026-12-22', null, '', now), null);
+  assert.equal(entryPart({ ts: at(2026, 1, 1, 0), when: 'day' }), null);
+  assert.equal(entryPart({ ts: at(2026, 1, 1, 9), when: 'evening' }), 'evening');
+  assert.equal(entryPart({ ts: at(2026, 1, 1, 9), when: null }), 'morning');
+});
+
+test('when survives sanitize; unknown values are dropped', () => {
+  const base = { id: 'w1', ts: at(2026, 1, 1), value: 2, updatedAt: at(2026, 1, 1) };
+  assert.equal(sanitizeEntry({ ...base, when: 'evening' }).when, 'evening');
+  assert.equal(sanitizeEntry({ ...base, when: 'midnight' }).when, null);
+  assert.equal(sanitizeEntry(base).when, null);
+});
+
+test('stats: unspecified entries count for the day but not for a part of the day', () => {
+  const now = new Date(2026, 11, 22, 20);
+  const st = computeStats([
+    entry(3, at(2026, 12, 22, 0), '', { when: 'day' }),
+    entry(-1, at(2026, 12, 22, 9), '', { when: 'morning' }),
+  ], '7d', now);
+  assert.equal(st.avg, 2);
+  assert.equal(st.parts[0].avg, -1);
+  assert.equal(st.parts[1].avg, null);
+  assert.equal(st.unspecified, 1);
+});
+
+test('keywords: filler words, accents and numbers are dropped', async () => {
+  const { keywords } = await import('../js/model.js');
+  assert.deepEqual(keywords('Honde wandelen met my vrou'), ['honde', 'wandelen', 'vrou']);
+  assert.deepEqual(keywords('Walked the dogs, 5 km!'), ['walked', 'dogs', 'km']);
+  assert.deepEqual(keywords('Café'), ['cafe']);
+  assert.deepEqual(keywords(''), []);
+});
+
+test('keyword ranking groups shared words, word endings and same-meaning words', async () => {
+  const { rankKeywords, parseSynonyms } = await import('../js/model.js');
+  const list = [
+    entry(3, at(2026, 1, 1), 'honde wandelen'),
+    entry(2, at(2026, 1, 2), 'Honde stap'),
+    entry(1, at(2026, 1, 3), 'hond stap met hond'),
+    entry(-2, at(2026, 1, 4), 'work meeting'),
+    entry(-1, at(2026, 1, 5), 'meetings'),
+    entry(4, at(2026, 1, 6), 'workout'),
+  ];
+  let r = rankKeywords(list);
+  assert.deepEqual(r.gains[0], { label: 'honde / hond', count: 3, sum: 6, avg: 2 });
+  assert.equal(r.drains[0].label, 'meeting / meetings');
+  assert.equal(r.drains[0].sum, -3);
+  assert.ok(r.gains.some((g) => g.label === 'workout' && g.sum === 4), 'work and workout stay apart');
+
+  const syn = parseSynonyms('wandelen = stap\n\njust one\nwalk, stroll');
+  assert.deepEqual(syn, [['wandelen', 'stap'], ['walk', 'stroll']]);
+  r = rankKeywords(list, { synonyms: syn });
+  const walk = r.gains.find((g) => g.label.includes('stap'));
+  assert.equal(walk.sum, 6);
+  assert.equal(walk.count, 3);
 });

@@ -3,7 +3,7 @@ import * as sync from './sync.js';
 import { APP_VERSION, APP_URL } from './config.js';
 import {
   MAX_STEP, STEP_OPTIONS, holdValue, PARTS, WEEKDAYS, RANGES, dayKey, dateFromKey, addDays, level, formatSigned,
-  summarize, byDay, live, createEntry, sanitizeEntry, suggest, computeStats,
+  summarize, byDay, live, createEntry, sanitizeEntry, suggest, computeStats, WHENS, whenTs, parseSynonyms,
 } from './model.js';
 import { renderChart } from './charts.js';
 
@@ -59,6 +59,36 @@ const hhmm = (ts) => {
   const d = new Date(ts);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+const WHEN_LABEL = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', day: 'Unspecified' };
+/** The time column of an entry: its clock time, its part of the day, or a dash if unspecified. */
+const entryTime = (e) => (e.when === 'day' ? '—' : WHEN_LABEL[e.when] ?? fmtTime(e.ts));
+
+/**
+ * Chips for when something happened: an exact time, a part of the day, or unspecified.
+ * onPick({ when, time }) may return false to refuse (the chips then stay as they were).
+ * Picking updates the chips in place, so a native time picker that is open keeps working.
+ */
+function whenPicker({ when, time, disabled = [], onPick }) {
+  let cur = when ?? null;
+  const input = h('input', { type: 'time', class: 'when-time num', value: time, 'aria-label': 'Exact time' });
+  const buttons = WHENS.map((w) => h('button', { type: 'button', disabled: disabled.includes(w), onclick: () => pick(w) }, WHEN_LABEL[w]));
+  const paint = () => {
+    input.classList.toggle('on', cur === null);
+    buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(WHENS[i] === cur)));
+  };
+  function pick(w) {
+    if (onPick({ when: w, time: input.value }) === false) return;
+    cur = w;
+    paint();
+  }
+  input.addEventListener('click', () => cur !== null && pick(null));
+  input.addEventListener('change', () => input.value && pick(null));
+  paint();
+  const el = h('div', { class: 'when', role: 'group', 'aria-label': 'When did it happen?' }, input, buttons);
+  el.time = () => input.value;
+  return el;
+}
+
 function fmtDay(key) {
   const now = new Date();
   if (key === dayKey(now)) return 'Today';
@@ -84,7 +114,10 @@ const readPrefs = () => {
     return {};
   }
 };
-const prefs = { range: '30d', period: 'week', style: 'bar', stepMs: 600, accelerate: false, ...readPrefs() };
+const prefs = {
+  range: '30d', period: 'week', style: 'bar', stepMs: 600, accelerate: false, rankBy: 'keyword', synonyms: '',
+  ...readPrefs(),
+};
 const savePrefs = () => localStorage.setItem('gd.prefs', JSON.stringify(prefs));
 
 const ui = { view: 'today', day: null, today: dayKey(new Date()), persisted: false };
@@ -167,7 +200,7 @@ function hero(entries, caption) {
 function entryList(entries) {
   return h('ul', { class: 'entries' }, entries.map((e) =>
     h('li', {}, h('button', { class: 'entry-btn', onclick: () => editor.open({ entry: e }) },
-      h('span', { class: 'entry-time num' }, fmtTime(e.ts)),
+      h('span', { class: `entry-time num${e.when ? ' approx' : ''}`, title: e.when === 'day' ? 'No time of day' : null }, entryTime(e)),
       h('span', { class: `entry-val num ${sign(e.value)}` }, formatSigned(e.value)),
       h('span', { class: `entry-note${e.comment ? '' : ' empty'}` }, e.comment || 'add note')))));
 }
@@ -264,8 +297,8 @@ function chartBlock(series, style, ariaLabel) {
   return [readout, svg, table];
 }
 
-function rankCard(title, rows, empty) {
-  return h('section', { class: 'card' }, h('h3', {}, title),
+function rankCard(title, rows, empty, controls) {
+  return h('section', { class: 'card' }, h('h3', {}, title, controls),
     rows.length
       ? h('ul', { class: 'rank' }, rows.map((r) => h('li', {},
         h('span', { class: 'r-label' }, r.label),
@@ -275,7 +308,7 @@ function rankCard(title, rows, empty) {
 
 function renderStats() {
   const root = $('#view-stats');
-  const st = computeStats(store.all(), prefs.range, new Date());
+  const st = computeStats(store.all(), prefs.range, new Date(), { synonyms: parseSynonyms(prefs.synonyms) });
   const head = h('div', { class: 'h-head' }, h('h2', {}, 'Stats'),
     seg(Object.keys(RANGES).map((k) => [k, k === 'all' ? 'All' : k]), prefs.range, (v) => { prefs.range = v; savePrefs(); renderStats(); }, 'Range'));
   if (!st.days) return fill(root, head, h('p', { class: 'empty-state' }, 'Nothing logged in this period yet.'));
@@ -284,6 +317,9 @@ function renderStats() {
   const trend = periods.map((p) => ({ ...periodLabels(p.key, prefs.period), value: p.avg, days: p.days }));
   const weekday = st.weekdays.map((w, i) => ({ label: WEEKDAYS[i], title: WEEKDAYS[i], value: w.avg, days: w.days }));
   const hint = 'Add notes to your entries to see what gives and what drains.';
+  const ranked = prefs.rankBy === 'note' ? st.comments : st.keywords;
+  const rankBy = h('span', { class: 'controls' }, seg([['keyword', 'Keywords'], ['note', 'Whole notes']], prefs.rankBy,
+    (v) => { prefs.rankBy = v; savePrefs(); renderStats(); }, 'Group by'));
 
   fill(root,
     head,
@@ -295,14 +331,16 @@ function renderStats() {
       h('div', { class: 't-l' }, p.label), h('div', { class: 't-h num' }, p.hours),
       h('div', { class: `t-v num ${p.avg == null ? 'muted' : lvl(p.avg)}` }, p.avg == null ? '–' : formatSigned(p.avg, 1)),
       h('div', { class: 't-n' }, p.days ? plural(p.days, 'day') : 'no entries')))),
+    st.unspecified > 0 && h('p', { class: 'muted small tiles-note' },
+      `${plural(st.unspecified, 'entry', 'entries')} with no time of day ${st.unspecified === 1 ? 'is' : 'are'} left out of these three.`),
     h('section', { class: 'card' },
       h('h3', {}, `Average day per ${prefs.period}`, h('span', { class: 'controls' },
         seg([['week', 'Weeks'], ['month', 'Months']], prefs.period, (v) => { prefs.period = v; savePrefs(); renderStats(); }, 'Period'),
         seg([['bar', 'Bars'], ['line', 'Line']], prefs.style, (v) => { prefs.style = v; savePrefs(); renderStats(); }, 'Chart style'))),
       chartBlock(trend, prefs.style, `Average daily energy per ${prefs.period}`)),
     h('section', { class: 'card' }, h('h3', {}, 'Average by weekday'), chartBlock(weekday, 'bar', 'Average daily energy by weekday')),
-    rankCard('Top gains', st.comments.gains, hint),
-    rankCard('Top drains', st.comments.drains, hint));
+    rankCard('Top gains', ranked.gains, hint, rankBy),
+    rankCard('Top drains', ranked.drains, hint));
 }
 
 // ---------- Settings
@@ -348,6 +386,7 @@ function renderSettings() {
       h('p', { class: 'muted small' }, prefs.accelerate
         ? `Starts at one step per ${prefs.stepMs / 1000}s and speeds up the longer you hold: ±10 in about ${timeToMax()}s.`
         : `One step per ${prefs.stepMs / 1000}s: ±10 after ${timeToMax()}s.`)),
+    keywordsCard(),
     vibrationTestCard(),
     h('section', { class: 'card set' }, h('h3', {}, 'Share gain/drain'),
       h('p', {}, 'Scan to open the app on a phone, then tap Install.'),
@@ -368,6 +407,18 @@ function renderSettings() {
     h('div', { class: 'about' },
       h('div', { class: 'wm' }, h('span', { class: 'g' }, 'gain'), '/', h('span', { class: 'd' }, 'drain')),
       h('p', { class: 'muted small' }, `Manage your energy, not your time · v${APP_VERSION}`)));
+}
+
+function keywordsCard() {
+  const box = h('textarea', { class: 'field', rows: '3', maxlength: '2000', spellcheck: 'false', autocapitalize: 'none',
+    placeholder: 'wandelen = stap\nwalk = stroll', 'aria-label': 'Words that mean the same thing' });
+  box.value = prefs.synonyms;
+  box.addEventListener('input', () => { prefs.synonyms = box.value; savePrefs(); });
+  return h('section', { class: 'card set' }, h('h3', {}, 'Stats keywords'),
+    h('p', {}, 'Top gains and drains count the words in your notes, so “honde wandelen” and “honde stap” both add up under “honde”. Word endings are forgiven: hond = honde, walk = walks.'),
+    h('p', { class: 'muted small' }, 'Words that mean the same thing, one group per line:'),
+    box,
+    h('p', { class: 'muted small' }, 'Kept on this device only.'));
 }
 
 /** Seconds of holding needed to reach MAX_STEP with the current settings. */
@@ -654,6 +705,26 @@ const sheet = (() => {
   let entry = null;
   let timer = null;
 
+  /** When it happened: defaults to the moment it was logged; one tap for a part of the day. */
+  function whenRow(e) {
+    const day = dayKey(e.ts);
+    const now = Date.now();
+    const logged = hhmm(e.ts);
+    fill($('#sheetWhen'), whenPicker({
+      when: e.when,
+      time: logged,
+      disabled: WHENS.filter((w) => whenTs(day, w, '', now) === null),
+      onPick: ({ when, time }) => {
+        const ts = whenTs(day, when, time, Date.now());
+        if (ts === null) return toast('That time has not happened yet'), false;
+        if (!entry) return false;
+        store.update(entry.id, { ts, when });
+        entry = store.all().find((x) => x.id === entry.id) ?? entry;
+        return true;
+      },
+    }));
+  }
+
   function chips() {
     const options = suggest(store.all(), input.value, { sign: Math.sign(entry?.value ?? 0), limit: 5 });
     fill($('#sheetChips'), options.map((label) => h('button', { type: 'button', onclick: () => { input.value = label; save(); } }, label)));
@@ -677,6 +748,7 @@ const sheet = (() => {
     const saved = $('#sheetSaved');
     saved.textContent = `${formatSigned(e.value)} saved`;
     saved.className = `num ${sign(e.value)}`;
+    whenRow(e);
     chips();
     hold();
     void el.offsetWidth; // restart the countdown bar
@@ -715,6 +787,8 @@ const editor = (() => {
   const dlg = $('#editor');
   let current = null;
   let value = 1;
+  let when = null;
+  let picker = null;
 
   function paint() {
     const v = $('#edValue');
@@ -732,11 +806,14 @@ const editor = (() => {
   function open({ entry = null, day = null }) {
     current = entry;
     value = entry ? entry.value : 1;
-    const ts = entry ? entry.ts : !day || day === ui.today ? Date.now() : dateFromKey(day).getTime() + 12 * 3600e3;
+    const pastDay = !entry && day && day !== ui.today;
+    const ts = entry ? entry.ts : pastDay ? dateFromKey(day).getTime() + 12 * 3600e3 : Date.now();
+    when = entry ? entry.when ?? null : pastDay ? 'day' : null; // a missed entry on an earlier day: no time by default
     $('#edTitle').textContent = entry ? 'Edit entry' : 'Add entry';
     $('#edDate').value = dayKey(ts);
     $('#edDate').max = ui.today;
-    $('#edTime').value = hhmm(ts);
+    picker = whenPicker({ when, time: hhmm(ts), onPick: (w) => { when = w.when; } });
+    fill($('#edWhen'), picker);
     $('#edComment').value = entry?.comment ?? '';
     $('#edDelete').hidden = !entry;
     fill($('#edSuggest'), suggest(store.all(), '', { limit: 30 }).map((s) => h('option', { value: s })));
@@ -756,13 +833,15 @@ const editor = (() => {
   });
   $('#edForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const ts = new Date(`${$('#edDate').value}T${$('#edTime').value}`).getTime();
-    if (!Number.isFinite(ts)) return toast('Pick a day and a time');
-    if (ts > Date.now() + 60_000) return toast('That time has not happened yet');
+    const day = $('#edDate').value;
+    if (!/^\d{4}-\d\d-\d\d$/.test(day)) return toast('Pick a day');
+    if (when === null && !picker.time()) return toast('Pick a time');
+    const ts = whenTs(day, when, picker.time(), Date.now());
+    if (ts === null) return toast(when ? `The ${WHEN_LABEL[when].toLowerCase()} of that day has not started yet` : 'That time has not happened yet');
     const comment = $('#edComment').value.trim();
-    if (current) store.update(current.id, { value, ts, comment });
+    if (current) store.update(current.id, { value, ts, when, comment });
     else {
-      store.insert(createEntry(value, { ts, comment }));
+      store.insert(createEntry(value, { ts, when, comment }));
       toast(`${formatSigned(value)} added to ${fmtDay(dayKey(ts))}`);
     }
     dlg.close();

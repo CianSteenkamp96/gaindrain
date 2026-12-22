@@ -14,6 +14,7 @@ Scan the code with your phone's camera, or open <https://ciansteenkamp96.github.
 - **Hold** to log more: the value goes up by 1 every 0.6 seconds you hold, up to ±10, with a short vibration on each step (a double buzz at ±10). A quick tap counts as 1. In Settings → *Holding + / −* you can change the step time (0.4–1 s) and turn on **Accelerate**, which makes each step come sooner the longer you hold.
 - **Slide your finger off** the button before letting go to cancel.
 - After each entry you can add an optional note. Suggestions come from your earlier notes.
+- An entry is timed when you logged it, but if you're catching up later you can say when it really happened: pick another time, or just **Morning**, **Afternoon**, **Evening** or **Unspecified**. The same choice is in the editor when you tap an entry. Entries added to an earlier day from History start as Unspecified.
 
 **Today** shows the day's net total, split into gains and drains. The total is coloured by level:
 
@@ -25,13 +26,13 @@ Scan the code with your phone's camera, or open <https://ciansteenkamp96.github.
 | +1 to +5    | amber      |
 | +6 or more  | lime       |
 
-**History** lets you edit, delete or add entries for past days.
+**History** lets you edit, delete or add entries for past days, and change their day or time.
 
 **Stats** covers the last 7 days, 30 days, 90 days or all time, and shows:
-- average net by time of day: morning 05–12, afternoon 12–17, evening 17–05
+- average net by time of day: morning 05–12, afternoon 12–17, evening 17–05 (entries marked Unspecified count for the day but not here)
 - average daily net per week (weeks start on Monday) and per month
 - average daily net per weekday
-- your top gains and drains, grouped by note
+- your top gains and drains, by **keyword** or by whole note. Keywords are the words in your notes, minus filler words in English, Afrikaans and Dutch, so "honde wandelen" and "honde stap" both add up under "honde". Small word endings are ignored (hond = honde, walk = walks). In Settings → *Stats keywords* you can list words that mean the same thing, such as `wandelen = stap`. That list is kept on the device only and isn't synced.
 
 Days with no entries are left out of the averages.
 
