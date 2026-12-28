@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   dayKey, partOf, weekStartKey, level, formatSigned, sanitizeEntry, summarize, byDay,
   mergeEntries, sameEntries, suggest, rankComments, computeStats,
+  editEntry, deleteEntries, restoreEntries,
 } from '../js/model.js';
 
 const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -84,6 +85,47 @@ test('merge: latest edit wins, deletions stick, identity kept', () => {
   assert.ok(sameEntries(merged, mergeEntries(remote, local)));
   const tie = mergeEntries([local[1]], [{ ...local[1], deleted: true }]);
   assert.equal(tie[0].deleted, true, 'a delete wins a tie');
+});
+
+test('deleting a day tombstones only that day, and wipes the notes', () => {
+  const a = entry(3, at(2026, 1, 1, 9), 'Gym');
+  const b = entry(-2, at(2026, 1, 1, 23, 59), 'Meeting');
+  const next = entry(1, at(2026, 1, 2, 0), 'Walk');
+  const gone = entry(4, at(2026, 1, 1, 10), '', { deleted: true });
+  const all = [a, b, next, gone];
+  const now = at(2026, 1, 3);
+  const changed = deleteEntries(all, byDay(all).get('2026-01-01').map((e) => e.id), now);
+  assert.deepEqual(changed, [
+    { ...a, deleted: true, comment: '', updatedAt: now },
+    { ...b, deleted: true, comment: '', updatedAt: now },
+  ]);
+  assert.deepEqual([...byDay(mergeEntries(all, changed)).keys()], ['2026-01-02']);
+  assert.equal(a.comment, 'Gym', 'the originals are untouched, so they can be restored');
+  assert.deepEqual(deleteEntries(all, [gone.id, 'unknown'], now), [], 'nothing live to delete');
+});
+
+test('undo brings back entries with their notes and wins over the synced delete', () => {
+  const a = entry(3, at(2026, 1, 1, 9), 'Gym', { when: 'morning' });
+  const b = entry(-2, at(2026, 1, 1, 14), 'Meeting');
+  const now = at(2026, 1, 3);
+  const deleted = deleteEntries([a, b], [a.id, b.id], now);
+  const restored = restoreEntries(deleted, [a, b], now); // same millisecond
+  assert.deepEqual(restored, [{ ...a, updatedAt: now + 1 }, { ...b, updatedAt: now + 1 }]);
+  assert.deepEqual(mergeEntries(deleted, restored), restored);
+  assert.deepEqual(mergeEntries(restored, deleted), restored);
+});
+
+test('undo skips entries that were erased or already brought back by a sync', () => {
+  const a = entry(3, at(2026, 1, 1, 9), 'Gym');
+  const b = entry(-2, at(2026, 1, 1, 14), 'Meeting');
+  const edited = { ...a, comment: 'Edited elsewhere', updatedAt: at(2026, 1, 4) };
+  assert.deepEqual(restoreEntries([edited], [a, b]), []);
+});
+
+test('an edit always gets a later updatedAt, even if the clock went back', () => {
+  const e = entry(3, 100, 'Gym', { updatedAt: 500 });
+  assert.equal(editEntry(e, { value: 4 }, 200).updatedAt, 501);
+  assert.equal(editEntry(e, { value: 4 }, 900).updatedAt, 900);
 });
 
 test('suggestions group by case and spacing, prefix first', () => {

@@ -1,7 +1,7 @@
 // The local copy of all entries: IndexedDB on disk, an array in memory.
 // Deleted entries stay as tombstones so a sync never brings them back.
 
-import { mergeEntries } from './model.js';
+import { mergeEntries, editEntry, deleteEntries, restoreEntries } from './model.js';
 
 let db = null;
 let entries = [];
@@ -61,14 +61,23 @@ export function insert(entry) {
 export function update(id, changes) {
   const prev = entries.find((e) => e.id === id);
   if (!prev) return Promise.resolve();
-  const next = { ...prev, ...changes, updatedAt: Math.max(Date.now(), prev.updatedAt + 1) };
-  entries = entries.map((e) => (e === prev ? next : e));
-  emit('local');
-  return save([next]);
+  return replace([editEntry(prev, changes)]);
 }
 
-/** Delete an entry. Its note text is erased too; only a blank marker stays, so syncs know it's gone. */
-export const remove = (id) => update(id, { deleted: true, comment: '' });
+/** Swap in new versions of existing entries, as one change. */
+function replace(changed) {
+  if (!changed.length) return Promise.resolve();
+  const byId = new Map(changed.map((e) => [e.id, e]));
+  entries = entries.map((e) => byId.get(e.id) ?? e);
+  emit('local');
+  return save(changed);
+}
+
+/** Delete entries by id. */
+export const remove = (ids) => replace(deleteEntries(entries, ids));
+
+/** Undo a remove, given the entries as they were before it. */
+export const restore = (removed) => replace(restoreEntries(entries, removed));
 
 /** Erase every entry on this device. */
 export async function clearAll() {

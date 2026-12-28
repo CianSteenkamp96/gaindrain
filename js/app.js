@@ -146,13 +146,46 @@ function installCard() {
 // ---------- toast
 
 let toastTimer;
-function toast(message, action) {
+function toast(message, action, ms = action ? 4000 : 2000) {
   const t = $('#toast');
   fill(t, h('span', {}, message), action && h('button', { class: 'link', onclick: () => { t.classList.remove('show'); action.run(); } }, action.label));
   t.classList.toggle('interactive', Boolean(action));
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 4000 : 2000);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); showUndo(); }, ms);
+  if (undo && !action) undo.until += ms; // Undo comes back after this message, with its time intact
+}
+const saveFailed = () => toast('Could not save. Is storage full?');
+
+// ---------- undo for deletes
+
+const UNDO_MS = 8000;
+let undo = null; // { removed, message, until }: what the Undo button brings back. In memory only, never on disk.
+// until is on performance.now()'s clock, which the phone correcting its time can't move.
+const canUndo = () => undo !== null && undo.until > performance.now();
+
+function showUndo() {
+  if (!canUndo()) return void (undo = null);
+  toast(undo.message, { label: 'Undo', run: runUndo }, undo.until - performance.now());
+}
+
+function runUndo() {
+  const removed = undo?.removed ?? [];
+  undo = null;
+  store.restore(removed).catch(saveFailed);
+}
+
+/** Delete entries and offer Undo. Deleting more while Undo is still on offer adds to it. */
+function deleteWithUndo(ids, message) {
+  const earlier = canUndo() ? undo.removed : [];
+  const removed = [...earlier, ...live(store.all()).filter((e) => ids.includes(e.id))];
+  store.remove(ids).catch(saveFailed);
+  undo = {
+    removed,
+    message: earlier.length ? `${plural(removed.length, 'entry', 'entries')} deleted` : message,
+    until: performance.now() + UNDO_MS,
+  };
+  showUndo();
 }
 
 // ---------- navigation
@@ -253,7 +286,19 @@ function renderDay(root, key) {
     h('button', { class: 'back', onclick: () => { ui.day = null; renderHistory(); } }, '‹ History'),
     hero(list, fmtLong(dateFromKey(key))),
     list.length ? entryList(list) : h('p', { class: 'empty-state' }, 'No entries on this day.'),
-    h('button', { class: 'btn ghost wide', onclick: () => editor.open({ day: key }) }, '+ Add entry to this day'));
+    h('button', { class: 'btn ghost wide', onclick: () => editor.open({ day: key }) }, '+ Add entry to this day'),
+    list.length > 0 && h('button', { class: 'btn danger wide', onclick: () => deleteDay(key, list) }, 'Delete this day'));
+}
+
+async function deleteDay(key, list) {
+  const count = plural(list.length, 'entry', 'entries');
+  const pick = await choose('Delete this day?', `This deletes ${list.length === 1 ? 'the' : 'all'} ${count} on ${fmtLong(dateFromKey(key))}.`,
+    [{ label: 'Delete day', value: true, kind: 'danger' }, { label: 'Cancel', value: false }]);
+  if (!pick) return;
+  const ids = (byDay(store.all()).get(key) ?? []).map((e) => e.id); // a sync may have changed the day meanwhile
+  ui.day = null; // back to the list
+  deleteWithUndo(ids, `Day deleted · ${plural(ids.length, 'entry', 'entries')}`);
+  window.scrollTo(0, 0);
 }
 
 // ---------- Stats
@@ -648,7 +693,7 @@ function holdButton(btn, dir) {
 
 function logEntry(value) {
   const entry = createEntry(value);
-  store.insert(entry).catch(() => toast('Could not save. Is storage full?'));
+  store.insert(entry).catch(saveFailed);
   sheet.open(entry);
 }
 
@@ -726,7 +771,7 @@ const sheet = (() => {
   $('#sheetForm').addEventListener('submit', (e) => { e.preventDefault(); save(); });
   $('#sheetClose').addEventListener('click', close);
   $('#sheetUndo').addEventListener('click', () => {
-    if (entry) store.remove(entry.id);
+    if (entry) store.remove([entry.id]);
     input.value = '';
     close();
     toast('Undone');
@@ -781,10 +826,8 @@ const editor = (() => {
   $('#edUp').addEventListener('click', () => step(1));
   $('#edCancel').addEventListener('click', () => dlg.close());
   $('#edDelete').addEventListener('click', () => {
-    const { id, comment } = current; // the note is kept in memory only, for Undo
-    store.remove(id);
     dlg.close();
-    toast('Entry deleted', { label: 'Undo', run: () => store.update(id, { deleted: false, comment }) });
+    deleteWithUndo([current.id], 'Entry deleted');
   });
   $('#edForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -828,13 +871,14 @@ function setupUpdates() {
     if (!document.hidden) reg?.update().catch(() => {});
   });
   let pending = false;
-  const busy = () => $('#sheet').classList.contains('open') || $('#editor').open || $('#hold').classList.contains('show');
+  const busy = () => $('#sheet').classList.contains('open') || $('#editor').open || $('#hold').classList.contains('show') || canUndo();
   sw.addEventListener('controllerchange', () => {
     if (!hadController || pending) return;
     pending = true;
     if (!busy()) return location.reload();
-    toast('Update ready', { label: 'Reload', run: () => location.reload() });
-    document.addEventListener('visibilitychange', () => document.hidden && location.reload());
+    // A reload would lose a pending Undo, so then the update just waits for a later moment in the background.
+    if (!canUndo()) toast('Update ready', { label: 'Reload', run: () => location.reload() });
+    document.addEventListener('visibilitychange', () => document.hidden && !canUndo() && location.reload());
   });
 }
 
@@ -864,6 +908,7 @@ async function init() {
   $('#syncChip').addEventListener('click', () => runSync(true));
 
   store.subscribe((reason) => {
+    if (reason === 'wipe') undo = null; // nothing left to bring back
     render();
     if (reason === 'local') scheduleSync();
   });

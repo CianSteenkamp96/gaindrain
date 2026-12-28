@@ -175,6 +175,30 @@ export function byDay(entries) {
   return days;
 }
 
+// ---------- edits, deletes and undo. The new updatedAt always beats the old one, so the change wins a sync.
+
+export const editEntry = (e, changes, now = Date.now()) => ({ ...e, ...changes, updatedAt: Math.max(now, e.updatedAt + 1) });
+
+/**
+ * Tombstones for the live entries among `ids`. The note text is erased too; only a blank
+ * marker stays, so syncs know the entry is gone.
+ */
+export function deleteEntries(entries, ids, now = Date.now()) {
+  const wanted = new Set(ids);
+  return live(entries).filter((e) => wanted.has(e.id)).map((e) => editEntry(e, { deleted: true, comment: '' }, now));
+}
+
+/**
+ * Undo a delete: bring back `removed` (the entries as they were before it), notes included.
+ * Entries that are no longer here, or that a sync already brought back, are left alone.
+ * Returns only the entries that change.
+ */
+export function restoreEntries(entries, removed, now = Date.now()) {
+  const before = new Map(removed.map((e) => [e.id, e]));
+  return entries.filter((e) => e.deleted && before.has(e.id))
+    .map((e) => editEntry(e, { deleted: false, comment: before.get(e.id).comment }, now));
+}
+
 // ---------- sync merge: per entry, latest edit wins; deletions are tombstones
 
 const newer = (x, y) => x.updatedAt > y.updatedAt || (x.updatedAt === y.updatedAt && x.deleted && !y.deleted);

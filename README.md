@@ -26,7 +26,9 @@ Scan the code with your phone's camera, or open <https://ciansteenkamp96.github.
 | +1 to +5    | amber      |
 | +6 or more  | lime       |
 
-**History** lets you edit, delete or add entries for past days, and change their day or time.
+**History** lets you edit, delete or add entries for past days, and change their day or time. To remove a whole day, open it and tap **Delete this day**.
+
+After deleting an entry or a day, tap **Undo** within 8 seconds to bring it back, notes included. If you delete several in a row, Undo brings them all back. After that it's gone for good.
 
 **Stats** covers the last 7 days, 30 days, 90 days or all time, and shows:
 - average net by time of day: morning 05–12, afternoon 12–17, evening 17–05 (entries marked Unspecified count for the day but not here)
@@ -53,7 +55,7 @@ There's nothing to install: both commands use only Python and Node themselves.
 
 The app is hosted on GitHub Pages at <https://ciansteenkamp96.github.io/gaindrain/>. To set it up, go to the repository's **Settings → Pages** and choose **Deploy from a branch**, branch `main`, folder `/ (root)`.
 
-Change the `CACHE` name in `sw.js` every time you deploy. Otherwise the service worker keeps serving the old files. After a deploy, an open or resumed app downloads the new version in the background and reloads into it within a few seconds (or, if you're mid-entry, the next time it goes to the background).
+Change the `CACHE` name in `sw.js` every time you deploy. Otherwise the service worker keeps serving the old files. After a deploy, an open or resumed app downloads the new version in the background and reloads into it within a few seconds (or, if you're mid-entry or can still undo a delete, the next time it goes to the background).
 
 To turn on Drive sync, follow [SETUP-GOOGLE.md](SETUP-GOOGLE.md).
 

@@ -176,6 +176,7 @@ body.on-today main { padding-bottom: calc(var(--pad-h) + var(--safe-b) + 24px); 
 .btn.danger { background: none; color: var(--red); padding-left: 4px; }
 .btn.small { padding: 8px 12px; font-size: 14px; }
 .btn.wide { width: 100%; margin-top: 16px; }
+.btn.danger.wide { margin-top: 8px; padding-left: 16px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .link { color: var(--fg); font-weight: 600; padding: 6px 10px; }
 
@@ -188,6 +189,8 @@ body.on-today main { padding-bottom: calc(var(--pad-h) + var(--safe-b) + 24px); 
   transition: opacity .2s, transform .2s; white-space: nowrap;
 }
 body.on-today .toast { bottom: calc(var(--pad-h) + var(--safe-b) + 12px); }
+/* an Undo left on screen must not cover the note sheet */
+.sheet.open ~ .toast.interactive { top: calc(env(safe-area-inset-top, 0px) + 64px); bottom: auto; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.show.interactive { pointer-events: auto; }
 .toast:not(.interactive) { padding-right: 16px; }
