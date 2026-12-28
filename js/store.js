@@ -58,6 +58,9 @@ export function insert(entry) {
   return save([entry]);
 }
 
+/** Store an entry: a new one, or a new version of one that is already here. */
+export const put = (entry) => (entries.some((e) => e.id === entry.id) ? replace([entry]) : insert(entry));
+
 export function update(id, changes) {
   const prev = entries.find((e) => e.id === id);
   if (!prev) return Promise.resolve();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   dayKey, partOf, weekStartKey, level, formatSigned, sanitizeEntry, summarize, byDay,
   mergeEntries, sameEntries, suggest, rankComments, computeStats,
-  editEntry, deleteEntries, restoreEntries,
+  editEntry, deleteEntries, restoreEntries, pressEntry,
 } from '../js/model.js';
 
 const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -126,6 +126,43 @@ test('an edit always gets a later updatedAt, even if the clock went back', () =>
   const e = entry(3, 100, 'Gym', { updatedAt: 500 });
   assert.equal(editEntry(e, { value: 4 }, 200).updatedAt, 501);
   assert.equal(editEntry(e, { value: 4 }, 900).updatedAt, 900);
+});
+
+test('pressing + or − with no entry open logs a new one', () => {
+  const e = pressEntry([entry(3, 100)], null, -2, 500);
+  assert.equal(e.value, -2);
+  assert.equal(e.ts, 500);
+  assert.notEqual(e.id, `e${n}`);
+});
+
+test('pressing + or − while an entry is open changes that entry', () => {
+  const open = entry(1, 100, 'walk', { when: 'morning' });
+  const list = [entry(5, 50), open];
+  assert.deepEqual(pressEntry(list, open.id, 1, 500), { ...open, value: 2, updatedAt: 500 });
+  assert.equal(pressEntry(list, open.id, 4, 500).value, 5, 'a hold adds more');
+});
+
+test('pressing past zero skips it, and stops at ±10', () => {
+  const after = (value, by) => {
+    const open = entry(value, 100);
+    return pressEntry([open], open.id, by).value;
+  };
+  assert.equal(after(1, -1), -1);
+  assert.equal(after(-1, 1), 1);
+  assert.equal(after(2, -3), -2);
+  assert.equal(after(-2, 4), 3);
+  assert.equal(after(3, -2), 1);
+  assert.equal(after(10, 1), 10);
+  assert.equal(after(-8, -5), -10);
+  assert.equal(after(-10, 10), 1);
+});
+
+test('pressing after a sync deleted the open entry logs a new one', () => {
+  const gone = entry(4, 100, '', { deleted: true });
+  const e = pressEntry([gone], gone.id, 1);
+  assert.notEqual(e.id, gone.id);
+  assert.equal(e.value, 1);
+  assert.equal(e.deleted, false);
 });
 
 test('suggestions group by case and spacing, prefix first', () => {

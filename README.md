@@ -12,6 +12,7 @@ Scan the code with your phone's camera, or open <https://ciansteenkamp96.github.
 
 - **Tap** + or − to log ±1.
 - **Hold** to log more: the value goes up by 1 every 0.6 seconds you hold, up to ±10, with a short vibration on each step (a double buzz at ±10). A quick tap counts as 1. In Settings → *Holding + / −* you can change the step time (0.4–1 s) and turn on **Accelerate**, which makes each step come sooner the longer you hold.
+- **Tap or hold again** while the note box is still open to change that entry instead of adding another: + raises it, − lowers it (there is no 0, so +1 goes straight to −1). Save or close the box, or let it close by itself after 5 seconds, and the next tap is a new entry.
 - **Slide your finger off** the button before letting go to cancel.
 - After each entry you can add an optional note. Suggestions come from your earlier notes.
 - An entry is timed when you logged it, but if you're catching up later you can say when it really happened: pick another time, or just **Morning**, **Afternoon**, **Evening** or **Unspecified**. The same choice is in the editor when you tap an entry. Entries added to an earlier day from History start as Unspecified.

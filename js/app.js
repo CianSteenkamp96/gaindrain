@@ -3,7 +3,7 @@ import * as sync from './sync.js';
 import { APP_VERSION, APP_URL } from './config.js';
 import {
   MAX_STEP, STEP_OPTIONS, holdValue, PARTS, WEEKDAYS, RANGES, dayKey, dateFromKey, addDays, level, formatSigned,
-  summarize, byDay, live, createEntry, sanitizeEntry, suggest, computeStats, WHENS, whenTs, parseSynonyms,
+  summarize, byDay, live, createEntry, pressEntry, stepValue, sanitizeEntry, suggest, computeStats, WHENS, whenTs, parseSynonyms,
 } from './model.js';
 import { renderChart } from './charts.js';
 
@@ -611,24 +611,33 @@ function holdButton(btn, dir) {
   const num = $('#holdNum');
   const cap = $('#holdCap');
   const dots = $('#holdDots');
-  let st = null;
+  let st = null; // steps: how far this hold has got; the value it leads to depends on the entry that is open
+
+  const valueAt = (steps) => {
+    const open = sheet.current();
+    return open ? stepValue(open.value, dir * steps) : dir * steps;
+  };
+  const atMax = (value) => value === dir * MAX_STEP;
 
   function paint() {
-    num.textContent = formatSigned(dir * st.value);
-    num.className = `hold-num num ${dir > 0 ? 'pos' : 'neg'}`;
-    dots.className = `hold-dots ${dir > 0 ? 'pos' : 'neg'}`;
-    fill(dots, Array.from({ length: MAX_STEP }, (_, i) => h('span', { class: i < st.value ? 'on' : '' })));
-    cap.textContent = st.out ? 'Release to cancel' : st.value === MAX_STEP ? 'Max · release to save' : 'Release to save';
+    const value = valueAt(st.steps);
+    num.textContent = formatSigned(value);
+    num.className = `hold-num num ${sign(value)}`;
+    dots.className = `hold-dots ${sign(value)}`;
+    fill(dots, Array.from({ length: MAX_STEP }, (_, i) => h('span', { class: i < Math.abs(value) ? 'on' : '' })));
+    cap.textContent = st.out ? 'Release to cancel' : atMax(value) ? 'Max · release to save' : 'Release to save';
     overlay.classList.toggle('cancel', st.out);
     btn.classList.toggle('cancel', st.out);
   }
 
   function tick() {
     const ms = performance.now() - st.t0;
-    const value = holdValue(ms, prefs);
-    if (value !== st.value) {
-      st.value = value;
-      if (!st.out) vib(value === MAX_STEP ? MAX_BUZZ : TICK);
+    const steps = holdValue(ms, prefs);
+    if (steps !== st.steps) {
+      const before = valueAt(st.steps);
+      const value = valueAt(steps);
+      st.steps = steps;
+      if (!st.out && value !== before) vib(atMax(value) ? MAX_BUZZ : TICK);
       paint();
     }
     if (!st.shown && ms > 250) {
@@ -639,7 +648,8 @@ function holdButton(btn, dir) {
   }
 
   function start(id) {
-    st = { id, t0: performance.now(), value: 1, out: false, shown: false };
+    st = { id, t0: performance.now(), steps: 1, out: false, shown: false };
+    sheet.pause(); // an open entry must not close itself halfway through a hold
     vib(TICK); // "1"
     btn.classList.add('pressed');
     st.timer = setInterval(tick, 40);
@@ -648,12 +658,13 @@ function holdButton(btn, dir) {
   function end(commit) {
     if (!st) return;
     clearInterval(st.timer);
-    const value = dir * st.value;
+    const by = dir * st.steps;
     const ok = commit && !st.out;
     st = null;
     btn.classList.remove('pressed', 'cancel');
     overlay.classList.remove('show', 'cancel');
-    if (ok) logEntry(value);
+    if (ok) logPress(by);
+    sheet.resume();
   }
 
   btn.addEventListener('pointerdown', (e) => {
@@ -691,19 +702,24 @@ function holdButton(btn, dir) {
   };
 }
 
-function logEntry(value) {
-  const entry = createEntry(value);
-  store.insert(entry).catch(saveFailed);
-  sheet.open(entry);
+/** + or − was pressed: change the entry in the note sheet, or log a new one if the sheet is closed. */
+function logPress(by) {
+  const open = sheet.current();
+  const entry = pressEntry(store.all(), open?.id, by);
+  store.put(entry).catch(saveFailed);
+  if (entry.id === open?.id) sheet.changed(entry);
+  else sheet.open(entry);
 }
 
-// ---------- Note sheet (slides up after each entry, closes itself after 5 s if ignored)
+// ---------- Note sheet (slides up after each entry, closes itself after 5 s if ignored).
+// While it is open, + and − change its entry instead of logging another.
 
 const sheet = (() => {
   const el = $('#sheet');
   const input = $('#sheetInput');
   let entry = null;
   let timer = null;
+  let autoClose = false; // until you touch the sheet or type in it
 
   /** When it happened: defaults to the moment it was logged; one tap for a part of the day. */
   function whenRow(e) {
@@ -730,9 +746,23 @@ const sheet = (() => {
     fill($('#sheetChips'), options.map((label) => h('button', { type: 'button', onclick: () => { input.value = label; save(); } }, label)));
   }
 
-  function hold() {
+  function pause() {
     clearTimeout(timer);
     el.classList.remove('counting');
+  }
+
+  /** Start the countdown afresh, unless the sheet is in use. */
+  function resume() {
+    pause();
+    if (!entry || !autoClose) return;
+    void el.offsetWidth; // restart the countdown bar
+    el.classList.add('counting');
+    timer = setTimeout(close, 5000);
+  }
+
+  function stay() {
+    autoClose = false;
+    pause();
   }
 
   /** Attach whatever was typed to the entry; a note is never thrown away. */
@@ -741,24 +771,31 @@ const sheet = (() => {
     if (entry && comment && comment !== entry.comment) store.update(entry.id, { comment });
   }
 
-  function open(e) {
-    keep();
+  /** The entry has a new value; a note being typed stays as it is. */
+  function changed(e) {
     entry = e;
-    input.value = '';
     const saved = $('#sheetSaved');
     saved.textContent = `${formatSigned(e.value)} saved`;
     saved.className = `num ${sign(e.value)}`;
-    whenRow(e);
     chips();
-    hold();
-    void el.offsetWidth; // restart the countdown bar
-    el.classList.add('open', 'counting');
-    timer = setTimeout(close, 5000);
   }
+
+  function open(e) {
+    keep();
+    input.value = '';
+    changed(e);
+    whenRow(e);
+    el.classList.add('open');
+    autoClose = true;
+    resume();
+  }
+
+  /** The entry in the open sheet as it is stored now, or null (closed, or a sync deleted it). */
+  const current = () => (entry && live(store.all()).find((e) => e.id === entry.id)) ?? null;
 
   function close() {
     keep();
-    hold();
+    pause();
     el.classList.remove('open');
     if (document.activeElement === input) input.blur();
     entry = null;
@@ -766,8 +803,8 @@ const sheet = (() => {
 
   const save = close;
 
-  input.addEventListener('input', () => { hold(); chips(); });
-  el.addEventListener('pointerdown', hold);
+  input.addEventListener('input', () => { stay(); chips(); });
+  el.addEventListener('pointerdown', stay);
   $('#sheetForm').addEventListener('submit', (e) => { e.preventDefault(); save(); });
   $('#sheetClose').addEventListener('click', close);
   $('#sheetUndo').addEventListener('click', () => {
@@ -778,7 +815,7 @@ const sheet = (() => {
   });
   input.addEventListener('keydown', (e) => e.key === 'Escape' && close());
 
-  return { open, close };
+  return { open, close, changed, current, pause, resume };
 })();
 
 // ---------- Editor dialog (edit, delete, or add a missed entry)
@@ -797,9 +834,7 @@ const editor = (() => {
   }
 
   function step(d) {
-    let v = value + d;
-    if (v === 0) v += d;
-    value = Math.max(-MAX_STEP, Math.min(MAX_STEP, v));
+    value = stepValue(value, d);
     paint();
   }
 

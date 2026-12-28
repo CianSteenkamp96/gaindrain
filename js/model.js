@@ -179,6 +179,22 @@ export function byDay(entries) {
 
 export const editEntry = (e, changes, now = Date.now()) => ({ ...e, ...changes, updatedAt: Math.max(now, e.updatedAt + 1) });
 
+/** Raise or lower a value by `by` steps. There is no 0: +1 and −1 are one step apart. Stops at ±MAX_STEP. */
+export function stepValue(value, by) {
+  let v = value + by;
+  if (v === 0 || Math.sign(v) !== Math.sign(value)) v += Math.sign(by);
+  return Math.max(-MAX_STEP, Math.min(MAX_STEP, v));
+}
+
+/**
+ * What pressing + or − (`by`: how much) does: change the entry that is open, or log a new one
+ * if none is. Returns the entry to store.
+ */
+export function pressEntry(entries, openId, by, now = Date.now()) {
+  const open = live(entries).find((e) => e.id === openId);
+  return open ? editEntry(open, { value: stepValue(open.value, by) }, now) : createEntry(by, { ts: now, now });
+}
+
 /**
  * Tombstones for the live entries among `ids`. The note text is erased too; only a blank
  * marker stays, so syncs know the entry is gone.
